@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import datetime
 import math
+import os
+from time import monotonic
 from collections import deque
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
@@ -14,7 +18,8 @@ from spidy.ui.dashboard import art, palette as pal
 from spidy.ui.dashboard.base import RefWidget, text
 from spidy.ui.dashboard.icons import draw_icon
 from spidy.core import level_meter
-from spidy.ui.dashboard.sphere import DotBlob, DotSphere  # noqa: F401  (DotSphere kept for compatibility)
+from spidy.ui.dashboard.particle_mask import ParticleMask, shutter_pose
+from spidy.ui.dashboard.sphere import DotBlob, DotSphere  # noqa: F401  (DotBlob/DotSphere kept for instant undo)
 
 LEFT = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
 RIGHT = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
@@ -22,9 +27,15 @@ CENTER = Qt.AlignmentFlag.AlignCenter
 LIGHT = QFont.Weight.Light
 MEDIUM = QFont.Weight.Medium
 
+# Set HERO_STYLE = "dot_blob" (or SPIDY_HERO_STYLE=dot_blob) to instantly revert to the previous dot-sphere UI.
+HERO_STYLE = os.environ.get("SPIDY_HERO_STYLE", "spidy_hologram")
+_DOT_BLOB_SPHERE = DotBlob(2400)
+_DOT_BLOB_MINI = DotBlob(420)
+_HOLOGRAM_SPIDY = ParticleMask()
+_HOLOGRAM_SPIDY_MINI = _HOLOGRAM_SPIDY
 
-SPHERE = DotBlob(2400)          # the voice-reactive dot-blob (Cosmic Violet)
-MINI_SPHERE = DotBlob(420)
+SPHERE = _HOLOGRAM_SPIDY if HERO_STYLE == "spidy_hologram" else _DOT_BLOB_SPHERE
+MINI_SPHERE = _HOLOGRAM_SPIDY_MINI if HERO_STYLE == "spidy_hologram" else _DOT_BLOB_MINI
 
 
 def caps(p: QPainter, rect: QRectF, s: str, px: float, color: QColor, spacing: float = 2.4,
@@ -194,20 +205,37 @@ class HeroHead(RefWidget):
     HEAD_SCALE = 0.78
 
     def __init__(self, parent=None) -> None:
-        super().__init__(860, 410, parent)
+        super().__init__(860, 454, parent)
         self.state = "idle"
         self.level = 0.0                  # live voice amplitude (0..1) pushed by update_waveform
+        self._expression_start = monotonic()
+        self._last_tick = self._expression_start
+        self._origin = (0.0, 0.0)
+        self._preview_shutters = False
         self.voice = 0.0                  # smoothed voice loudness that makes the blob wave
         self._phase = 0.0
         self._tilt = [0.0, 0.0]
         self._target = [0.0, 0.0]
         self._layers: dict[tuple, dict[str, QPixmap]] = {}
         self._t = QTimer(self)
-        self._t.setInterval(90)
+        self._t.setTimerType(Qt.TimerType.PreciseTimer)
+        self._t.setInterval(32)
         self._t.timeout.connect(self._tick)
 
+    def _begin_expression(self):
+        now = monotonic()
+        self._origin = shutter_pose(self.state, self.voice, now-self._expression_start,
+                                    self._preview_shutters, self._origin)
+        self._expression_start = now
+
     def set_state(self, state: str) -> None:
-        self.state = state if state in _BASE_LEVEL else "idle"
+        state = state if state in _BASE_LEVEL else "idle"
+        if state != self.state:
+            self._begin_expression()
+            self._preview_shutters = False
+            if self._t.isActive():
+                self._t.setInterval(16)
+        self.state = state
         self.update()
 
     def set_voice_level(self, level: float) -> None:
@@ -223,19 +251,36 @@ class HeroHead(RefWidget):
     def leaveEvent(self, _e) -> None:
         self._target = [0.0, 0.0]
 
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._begin_expression()
+            self._preview_shutters = True
+            if self._t.isActive():
+                self._t.setInterval(16)
+            self.update()
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
     def _busy(self) -> bool:
         moving = any(abs(self._target[i] - self._tilt[i]) > 0.05 for i in (0, 1))
-        return moving or self.voice > 0.02 or self.state in ("listening", "speaking", "thinking", "working", "error")
+        return moving or self._preview_shutters or self.voice > 0.02 or self.state in ("listening", "speaking", "thinking", "working", "error")
 
     def _tick(self) -> None:
         # live loudness of Spidy's voice / the user's voice: fast attack, slower release = feels alive
         target = max(level_meter.current(), self.level * 0.5)
-        rate = 0.3 if target > self.voice else 0.1          # smooth: follows the voice without jitter
+        now = monotonic()
+        dt = min(.12, now-self._last_tick)
+        self._last_tick = now
+        rate = 1-math.exp(-dt/(.09 if target > self.voice else .24))          # smooth: follows the voice without jitter
         self.voice += (target - self.voice) * rate
-        self._phase += 0.05 + 0.025 * self.voice if self._busy() else 0.06
+        self._phase += dt*(1.30 + .55*self.voice)
         for i in (0, 1):
-            self._tilt[i] += (self._target[i] - self._tilt[i]) * 0.14
-        self._t.setInterval(40 if self._busy() else 100)   # ~25 fps when active, ~10 fps when idle
+            self._tilt[i] += (self._target[i] - self._tilt[i]) * (1-math.exp(-dt/.12))
+        elapsed = monotonic() - self._expression_start
+        if elapsed >= .85:
+            self._preview_shutters = False
+        self._t.setInterval(16 if elapsed < .85 or self._busy() else 32)
         self.update()
 
     def current_level(self) -> float:
@@ -281,7 +326,8 @@ class HeroHead(RefWidget):
         k = self.k
         p = QPainter(self)
         SPHERE.paint(p, self.ref_w / 2 * k, self.ref_h / 2 * k, self.SPHERE_R * k, self._phase, self.voice,
-                     tilt=(self._tilt[0], self._tilt[1]), state=self.state, k=k)
+                     tilt=(self._tilt[0], self._tilt[1]), state=self.state, k=k,
+                     **({'elapsed': monotonic() - self._expression_start, 'replay': self._preview_shutters, 'origin': self._origin} if isinstance(SPHERE, ParticleMask) else {}))
 
     def paintEvent(self, _e) -> None:
         self._paint_sphere()
@@ -402,7 +448,7 @@ class VoiceControls(RefWidget):
                 env = math.exp(-((t - 0.5) ** 2) / 0.07)
                 wob = abs(0.55 + 0.45 * math.sin(self._phase * 1.3 + i * 0.9) * math.cos(self._phase * 0.7 + i * 0.37))
                 amp = 1.5 + 20 * self.level * env * wob
-                p.setPen(QPen(pal.with_alpha(pal.RED_BRIGHT, 230), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                p.setPen(QPen(pal.with_alpha(pal.ICE, 230), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             else:
                 amp = 1.2
                 p.setPen(QPen(pal.with_alpha(pal.FAINT, 160), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
@@ -413,7 +459,7 @@ class VoiceControls(RefWidget):
         for key, r in self._pills().items():
             sel, hov = self.mode == key, self._hover == key
             p.setBrush(QBrush(QColor(255, 255, 255, 18 if sel else (10 if hov else 0))))
-            p.setPen(QPen(pal.RED_BRIGHT if sel else pal.HAIR, 1.2))
+            p.setPen(QPen(pal.ICE if sel else pal.HAIR, 1.2))
             p.drawRoundedRect(r, 22, 22)
             draw_icon(p, "mic" if key == "voice" else "chat", QRectF(r.left() + 18, r.center().y() - 10, 20, 20),
                       pal.TEXT if sel else pal.MUTED, 1.5)
@@ -423,13 +469,26 @@ class VoiceControls(RefWidget):
         c = QPointF(420, 160)
         on = self.state == "listening"
         p.setBrush(QBrush(QColor(255, 255, 255, 14 if self._hover == "mic" else 8)))
-        p.setPen(QPen(pal.RED_BRIGHT if on else pal.HAIR_STRONG, 2.0 if on else 1.4))
+        p.setPen(QPen(pal.ICE if on else pal.HAIR_STRONG, 2.0 if on else 1.4))
         p.drawEllipse(c, 30, 30)
         if on:
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(pal.with_alpha(pal.RED_BRIGHT, 70), 1.2))
+            p.setPen(QPen(pal.with_alpha(pal.ICE, 70), 1.2))
             p.drawEllipse(c, 38 + 3 * math.sin(self._phase), 38 + 3 * math.sin(self._phase))
         draw_icon(p, "mic", QRectF(c.x() - 15, c.y() - 15, 30, 30), pal.TEXT if on else pal.SOFT, 1.7)
+
+
+def _emoji_icon(ch: str, size: int = 32):
+    from PySide6.QtGui import QFont, QIcon, QImage, QPainter as _P, QPixmap
+    img = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+    img.fill(Qt.GlobalColor.transparent)
+    p = _P(img)
+    f = QFont("Segoe UI Emoji")
+    f.setPixelSize(int(size * 0.72))
+    p.setFont(f)
+    p.drawText(img.rect(), int(Qt.AlignmentFlag.AlignCenter), ch)
+    p.end()
+    return QIcon(QPixmap.fromImage(img))
 
 
 class CommandInput(QLineEdit):
@@ -441,16 +500,28 @@ class CommandInput(QLineEdit):
         super().__init__(parent)
         self.setFrame(False)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setPlaceholderText("Type a command and press Enter")
+        self.setPlaceholderText("Type a command, or 📎 attach a PDF to study")
         self.returnPressed.connect(self._send)
+        from PySide6.QtGui import QAction
+        self._attach = QAction(_emoji_icon("📎"), "Attach a PDF for Spidy to read", self)
+        self._attach.triggered.connect(self._pick_pdf)
+        self.addAction(self._attach, QLineEdit.ActionPosition.TrailingPosition)
         self.hide()
+
+    def _pick_pdf(self) -> None:
+        """📎: choose a PDF; Spidy reads every page and tutors you on it (spidy.brain.study)."""
+        from PySide6.QtWidgets import QFileDialog
+        path, _ = QFileDialog.getOpenFileName(self, "Give Spidy a PDF to study", str(Path.home() / "Downloads"),
+                                              "PDF files (*.pdf)")
+        if path:
+            self.submitted.emit(f"attach pdf {path}")
 
     def apply_scale(self, k: float) -> None:
         self.setStyleSheet(
             f"QLineEdit {{ background: rgba(255,255,255,0.05); color: #eceef4; font-family: 'Segoe UI'; "
             f"font-size: {max(10, int(19 * k))}px; border: 1px solid rgba(255,255,255,0.18); "
-            f"border-radius: {max(6, int(20 * k))}px; padding: 0 {int(18 * k)}px; selection-background-color: #9673ff; }}"
-            f"QLineEdit:focus {{ border: 1px solid #c8afff; }}")
+            f"border-radius: {max(6, int(20 * k))}px; padding: 0 {int(18 * k)}px; selection-background-color: #b91c45; }}"
+            f"QLineEdit:focus {{ border: 1px solid #ff476a; }}")
 
     def _send(self) -> None:
         msg = self.text().strip()
@@ -512,12 +583,12 @@ class DockRow(RefWidget):
 # ── Suggestions / task list ─────────────────────────────────────────────────
 
 SUGGESTIONS = [
+    ("mic", "Call my phone", "__call_phone__"),
     ("nodes", "Open YouTube and play a video", "open youtube and play a video"),
     ("doc_plus", "Create a Python program", "__page__:Code Assistant"),
     ("search", "Find files on my computer", "find files on my computer"),
     ("code", "Open VS Code", "open vs code"),
     ("chart", "Show me system performance", "show system info"),
-    ("bolt", "Automate a task for me", "__page__:Automation"),
 ]
 
 
@@ -539,7 +610,7 @@ class SuggestionList(RefWidget):
         self.update()
 
     def _row(self, i: int) -> QRectF:
-        return QRectF(0, 40 + i * 48, 310, 46)
+        return QRectF(0, 36 + i * 42, 310, 40)
 
     def mouseMoveEvent(self, e) -> None:
         if self.goal:

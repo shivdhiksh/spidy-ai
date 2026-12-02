@@ -29,6 +29,7 @@ dependencies = [
 
     # System
     "psutil>=5.9.8",
+    "truststore>=0.10.4,<0.11; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
@@ -132,3 +133,6 @@ omit = ["tests/*", "scripts/*"]
 [tool.coverage.report]
 show_missing = true
 fail_under = 70
+
+[tool.setuptools.package-data]
+"spidy.ui.dashboard" = ["mask_closeup.png", "holographic_eyes_reference.png"]

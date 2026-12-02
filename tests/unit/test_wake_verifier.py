@@ -10,7 +10,7 @@ from spidy.perception.voice.wake_word.verifier import WakeVerifier, contains_wak
 
 @pytest.mark.parametrize(
     "text",
-    ["Hey Spidy.", "Hey Spidey!", "Wake up, Spidey.", "hey spiddy", "SPIDY", "Hey Spi dy"],
+    ["Hey Spidy.", "Hey Spidey!", "Wake up, Spidey.", "hey spiddy", "SPIDY", "Hey Spi dy", "Hey Spady!"],
 )
 def test_accepts_spellings_of_the_name(text):
     assert contains_wake_name(text)

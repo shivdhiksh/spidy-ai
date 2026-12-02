@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import pytest
 from pathlib import Path
 
 from spidy.brain.project_builder import (
@@ -93,11 +94,12 @@ def test_project_is_planned_and_every_file_written(tmp_path):
     assert "3 files" in reply and "npm install" in reply
 
 
-def test_bad_plan_falls_back_to_one_file(tmp_path):
+def test_bad_project_plan_does_not_claim_a_completed_project(tmp_path):
     llm = _FakeLLM(None, {"x": "print('hi')"})
     b = ProjectBuilder(llm, tmp_path, open_in_editor=lambda p, n: None)
-    _run(b, "build a full stack app", language="python", ext=".py", stem="app")
-    assert (tmp_path / "app.py").read_text() == "print('hi')\n"
+    with pytest.raises(ValueError, match="usable project plan"):
+        _run(b, "build a full stack app", language="python", ext=".py", stem="app")
+    assert not (tmp_path / "app.py").exists()
 
 
 def test_plan_parser_rejects_unsafe_paths():

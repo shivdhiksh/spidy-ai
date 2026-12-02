@@ -148,16 +148,17 @@ def test_upside_down_and_spidey_sense_poses_draw():
         assert yellow > 3                               # the spidey-sense squiggles are there
 
 
-def test_wakes_up_in_bed_waves_hello_boss_then_stands():
-    """First appearance after Spidy starts (every boot/login): asleep in bed -> wave + 'Hello boss!' -> stand up."""
+def test_door_intro_on_unlock_waves_then_stands():
+    """Unlock / screen on: door opens -> walks out, waves + 'Welcome boss!' -> stands."""
     pet, _ = _pet()
     said = []
     pet.greet.connect(said.append)
     pet.start()
+    pet.play_door_intro()                          # unlock / screen on
     assert pet.state == "intro"
     for _ in range(int(7 / 0.033)):
         pet._tick()
-    assert said == ["Hello boss!"]                    # greeted exactly once
+    assert said == ["Welcome Back Boss!"]                    # greeted exactly once
     assert pet.state not in ("intro",) and abs(pet.fy - pet._floor()) < 2
     pet._hide_now()
     pet._sync_with_ui()                              # shown again later: no second greeting
@@ -403,3 +404,54 @@ def test_sitting_he_takes_a_phone_or_snack_break_every_minute_or_two():
     assert pet.state == "sit"                              # back to sitting afterwards
     pet._watch.stop(); pet._hide_now()
 
+
+
+def test_door_intro_says_welcome_boss_and_hidden_pet_returns_after_opening_spidy():
+    pet, ui = _pet()
+    said = []
+    pet.greet.connect(said.append)
+    pet.start()
+    pet.play_door_intro()
+    for _ in range(int(6.5 / 0.033)):
+        pet._tick()
+    assert said == ["Welcome Back Boss!"] and pet.state != "intro"
+    pet.set_enabled(False)
+    assert not pet.isVisible()
+    ui["ui"] = True; pet._sync_with_ui()           # you open Spidy (taskbar S) ...
+    ui["ui"] = False; pet._sync_with_ui()          # ... and close it again: he's back
+    assert pet.enabled and pet.isVisible()
+    pet._watch.stop(); pet._hide_now()
+
+
+def test_after_the_boot_webs_are_cleared_he_climbs_down_and_welcomes_you():
+    pet, _ = _pet()
+    said = []
+    pet.greet.connect(said.append)
+    pet.start()
+    pet.sleep_in_hammock()
+    for _ in range(30):
+        pet._tick()
+    assert pet.state == "hammock"
+    pet.wake_from_hammock()
+    for _ in range(10):
+        pet._tick()
+    assert said == ["Hi Boss!! Welcome Back"] and pet.state != "hammock"
+    pet._watch.stop(); pet._hide_now()
+
+
+def test_sweeping_his_hammock_at_start_up_wakes_him_calmly_not_angry():
+    pet, _ = _pet()
+    said = []
+    pet.greet.connect(said.append)
+    pet.start()
+    pet.sleep_in_hammock()
+    pet._tick()
+    a, b = pet._web_segments()[0]
+    pet.cut_web(QPointF((a.x() + b.x()) / 2, (a.y() + b.y()) / 2), a, b)
+    for _ in range(int(6 / 0.033)):
+        pet._tick()
+        if pet.state in ("swing", "lower"):
+            s = pet._web_segments()[0]
+            pet.cut_web(s[0], s[0], s[1])      # cursor keeps brushing his web: still no tantrum
+    assert said == ["Hi Boss!! Welcome Back"] and pet.state != "angry" and not pet.web_torn
+    pet._watch.stop(); pet._hide_now()

@@ -45,7 +45,6 @@ SITES: dict[str, tuple[str, str]] = {
     "gmail": ("Gmail", "https://mail.google.com"),
     "mail": ("Gmail", "https://mail.google.com"),
     "github": ("GitHub", "https://github.com"),
-    "whatsapp": ("WhatsApp Web", "https://web.whatsapp.com"),
     "whatsapp web": ("WhatsApp Web", "https://web.whatsapp.com"),
     "google maps": ("Google Maps", "https://maps.google.com"),
     "maps": ("Google Maps", "https://maps.google.com"),
@@ -337,8 +336,9 @@ def find_files(query: str, limit: int = 5, seconds: float = 6.0) -> list[Path]:
 class QuickActions:
     """Deterministic handlers for common requests. ``schedule`` runs a coroutine later (timers)."""
 
-    def __init__(self, announce: Callable[[str], Any] | None = None) -> None:
+    def __init__(self, announce: Callable[[str], Any] | None = None, memory=None) -> None:
         self._announce = announce          # async callable(text): speak / show a message later
+        self._memory = memory
         self._timers: list[asyncio.TimerHandle] = []
 
     async def try_handle(self, text: str) -> QuickResult | None:
@@ -370,6 +370,8 @@ class QuickActions:
         if not m:
             return None
         name = m.group(1).strip()
+        if name == 'whatsapp' and re.search(r'\b(?:web|browser)\b', low):
+            name = 'whatsapp web'
         if name not in SITES:
             return None
         title, url = SITES[name]
@@ -552,8 +554,14 @@ class QuickActions:
         if re.search(r"\bwhat\s+do\s+you\s+(?:remember|know)\s+about\s+me\b|\bwhat\s+have\s+i\s+told\s+you\b", low):
             facts = load_facts()
             if not facts:
-                return QuickResult(reply="You haven't asked me to remember anything yet. Just say, remember that, "
-                                         "and tell me something.")
+                if self._memory is not None:
+                    try:
+                        results = await self._memory.search("User:", limit=6)
+                        facts = [str(item.get("content", ""))[:240] for item in results]
+                    except Exception as exc:  # noqa: BLE001
+                        log.debug("Persistent memory summary unavailable: {error}", error=exc)
+                if not facts:
+                    return QuickResult(reply="I have no saved facts yet. Tell me ‘remember that’ and a detail to save it.")
             return QuickResult(reply="Here's what I remember: " + ". ".join(_you(f) for f in facts[-10:]) + ".")
         m = re.fullmatch(r"forget\s+(?:that\s+)?(.+)", t, flags=re.IGNORECASE)
         if m:

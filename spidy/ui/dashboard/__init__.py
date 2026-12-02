@@ -1,4 +1,4 @@
-"""Spidy dashboard UI (the red/blue command-centre home screen)."""
+"""Spidy's crimson companion dashboard."""
 
 from spidy.ui.dashboard.window import DashboardWindow
 

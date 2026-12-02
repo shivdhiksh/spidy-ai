@@ -966,6 +966,7 @@ class VoiceEngine:
             _, detected_model, detected_phrase, score = cand
             if self._wake_verifier is not None:
                 # Stage 2: confirm with Whisper off the audio thread.
+                self._prewarm_models()  # Overlap strong-candidate verification with model loading.
                 self._verifying = True
                 self._wake_model.reset_buffer()
                 # One long-lived worker thread: GPU Whisper calls from a fresh thread
@@ -978,6 +979,7 @@ class VoiceEngine:
 
     def _verify_and_fire(self, model: str, phrase: str, score: float) -> None:
         """Worker thread: Whisper-check a wake detection, then fire or discard it."""
+        started = time.monotonic()
         try:
             audio = self._wake_verifier.collect()  # type: ignore[union-attr]
             ok, text = self._wake_verifier.verify(audio)  # type: ignore[union-attr]
@@ -991,7 +993,7 @@ class VoiceEngine:
                 rms = float(np.sqrt(np.mean(audio ** 2))) if len(audio) else 0.0
                 log.info("[WAKE VERIFY] audio rms={r:.3f} peak={p:.2f}", r=rms, p=float(np.abs(audio).max()) if len(audio) else 0.0)
             if ok and not self._stop_event.is_set():
-                log.info("[WAKE VERIFY] accepted | heard='{t}'", t=text)
+                log.info("[WAKE VERIFY] accepted | heard='{t}' | verification_ms={ms:.0f}", t=text, ms=(time.monotonic()-started)*1000)
                 self._fire_wake(model, phrase, score)
             else:
                 log.info(
@@ -1004,9 +1006,7 @@ class VoiceEngine:
     def _fire_wake(self, model: str, phrase: str, score: float) -> None:
         """Enter WAKING and announce the wake word (audio thread or verify thread)."""
         self._set_state(VoiceState.WAKING)
-        self._prewarm_models()          # wake confirmed: bring the conversation models in now
-        # Reset OWW's temporal smoothing buffer immediately after detection.
-        self._wake_model.reset_buffer()
+        # Announce first, so the pet -> UI morph starts the instant the wake is confirmed.
         self._bus.publish_threadsafe(
             WakeWordDetectedEvent(
                 confidence=score,
@@ -1014,6 +1014,9 @@ class VoiceEngine:
                 wake_phrase=phrase,
             )
         )
+        self._prewarm_models()          # wake confirmed: bring the conversation models in now
+        # Reset OWW's temporal smoothing buffer immediately after detection.
+        self._wake_model.reset_buffer()
         # Signal async loop to start listening if not in conversation mode
         # (In conversation mode, ContinuousVoiceController coordinates ack and listening)
         if not self._conversation_mode:
@@ -1328,6 +1331,8 @@ class VoiceEngine:
 
     async def _on_brain_response(self, event: BrainResponseReadyEvent) -> None:
         """Called when the Brain has a response to speak."""
+        if str(getattr(event, "session_id", "")).startswith(("phone:", "background:")):
+            return
         # event.response_text is the canonical field from brain.events.BrainResponseReadyEvent.
         await self.speak(event.response_text)
 
