@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spidy 3D Hologram Overlay</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent !important;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      background: transparent !important;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <script type="module">
+    import * as THREE from 'three';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+    const MASK_URL = './assets/spidey_mask.jpg';
+    const TARGET_MIN_POINTS = 4400;
+    const TARGET_MAX_POINTS = 5800;
+
+    // ── State & bridge variables ─────────────────────────────────────────────
+    const VALID_STATES = new Set(['idle', 'listening', 'thinking', 'speaking']);
+    let currentState = 'idle';
+    let targetAudio = 0.0;
+    let smoothAudio = 0.0;
+
+    const stateWeights = { idle: 1.0, listening: 0.0, thinking: 0.0, speaking: 0.0 };
+
+    window.spideySetState = (state) => {
+      const s = String(state || 'idle').toLowerCase();
+      currentState = VALID_STATES.has(s) ? s : 'idle';
+    };
+
+    window.spideySetAudioLevel = (level) => {
+      const v = Number(level);
+      targetAudio = Number.isFinite(v) ? Math.max(0.0, Math.min(1.0, v)) : 0.0;
+    };
+
+    // ── Renderer & transparent EffectComposer setup ──────────────────────────
+    const renderer = new THREE.WebGLRenderer({
+      alpha: true,
+      antialias: true,
+      premultipliedAlpha: true,
+      powerPreference: 'high-performance',
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setClearColor(0x000000, 0);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(
+      38,
+      Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight),
+      0.1,
+      20.0
+    );
+    camera.position.set(0, 0.02, 4.25);
+
+    const composer = new EffectComposer(renderer);
+    composer.setPixelRatio(renderer.getPixelRatio());
+    composer.setSize(window.innerWidth, window.innerHeight);
+    const renderPass = new RenderPass(scene, camera);
+    renderPass.clear = true;
+    renderPass.clearColor = new THREE.Color(0x000000);
+    renderPass.clearAlpha = 0.0;
+    composer.addPass(renderPass);
+
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.64,   // strength (crisp neon halo without washing out)
+      0.34,   // soft radius
+      0.56    // high threshold so only bright eye rims & neon peaks bloom
+    );
+    composer.addPass(bloomPass);
+
+    // Custom final pass: preserves transparent desktop background while keeping crisp neon bloom halos
+    const TransparentAlphaShader = {
+      uniforms: {
+        tDiffuse: { value: null },
+        uOpacity: { value: 1.0 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        uniform float uOpacity;
+        varying vec2 vUv;
+        void main() {
+          vec4 tex = texture2D(tDiffuse, vUv);
+          float peak = max(tex.r, max(tex.g, tex.b));
+          // UnrealBloomPass writes alpha=1 across mips, so derive true transparency strictly from luminance
+          float lum = max(0.0, peak - 0.010) / 0.990;
+          if (lum <= 0.0001) {
+            gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
+            return;
+          }
+          float alpha = clamp(pow(lum * 1.65, 0.66) * uOpacity, 0.0, 1.0);
+          vec3 rgb = tex.rgb * uOpacity;
+          gl_FragColor = vec4(rgb, alpha);
+        }
+      `,
+    };
+    const alphaOutputPass = new ShaderPass(TransparentAlphaShader);
+    alphaOutputPass.material.blending = THREE.NoBlending;
+    alphaOutputPass.material.depthTest = false;
+    alphaOutputPass.material.depthWrite = false;
+    alphaOutputPass.renderToScreen = true;
+    composer.addPass(alphaOutputPass);
+
+    // ── Pixel sampler: loads assets/spidey_mask.jpg onto offscreen HTML5 canvas
+    function loadImage(url) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => resolve(img);
+        img.onerror = (err) => reject(err);
+        img.src = url;
+      });
+    }
+
+    function sampleMaskPointsFromImage(img) {
+      const S = 320;
+      const canvas = document.createElement('canvas');
+      canvas.width = S;
+      canvas.height = S;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, S, S);
+      const { data } = ctx.getImageData(0, 0, S, S);
+
+      const lum = new Float32Array(S * S);
+      for (let i = 0; i < S * S; i++) {
+        const o = i * 4;
+        lum[i] = 0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2];
+      }
+
+      // Compute 5x5 local mean luminance to isolate crisp web dots & rims from background haze
+      const candidates = [];
+      let minX = S, maxX = 0, minY = S, maxY = 0;
+
+      for (let y = 2; y < S - 2; y++) {
+        for (let x = 2; x < S - 2; x++) {
+          const idx = y * S + x;
+          const L = lum[idx];
+          if (L < 46) continue;
+
+          let sum = 0;
+          for (let dy = -2; dy <= 2; dy++) {
+            const row = (y + dy) * S;
+            for (let dx = -2; dx <= 2; dx++) {
+              sum += lum[row + x + dx];
+            }
+          }
+          const localMean = sum / 25.0;
+          const isPeak = (L - localMean) > 5.2 && L > 50;
+          const isBrightLine = L > 115;
+          if (!isPeak && !isBrightLine) continue;
+
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+
+          const o = idx * 4;
+          candidates.push({
+            x, y, L,
+            r: data[o] / 255.0,
+            g: data[o + 1] / 255.0,
+            b: data[o + 2] / 255.0,
+            contrast: Math.max(0, L - localMean),
+          });
+        }
+      }
+
+      // Stratified down-sampling if over TARGET_MAX_POINTS while keeping 100% of bright eye pixels
+      let selected = candidates;
+      if (candidates.length > TARGET_MAX_POINTS) {
+        const brightEye = [];
+        const rest = [];
+        for (const p of candidates) {
+          if (p.L > 155) brightEye.push(p);
+          else rest.push(p);
+        }
+        const budget = Math.max(800, TARGET_MAX_POINTS - brightEye.length);
+        const step = rest.length / budget;
+        selected = [...brightEye];
+        for (let i = 0; i < budget && Math.floor(i * step) < rest.length; i++) {
+          selected.push(rest[Math.floor(i * step)]);
+        }
+      } else if (candidates.length < TARGET_MIN_POINTS) {
+        // Slightly lower threshold pass if image brightness is dimmer
+        for (let y = 2; y < S - 2 && selected.length < TARGET_MIN_POINTS; y += 2) {
+          for (let x = 2; x < S - 2 && selected.length < TARGET_MIN_POINTS; x += 2) {
+            const idx = y * S + x;
+            const L = lum[idx];
+            if (L > 42 && L <= 50) {
+              const o = idx * 4;
+              selected.push({ x, y, L, r: data[o] / 255, g: data[o + 1] / 255, b: data[o + 2] / 255, contrast: 4 });
+            }
+          }
+        }
+      }
+
+      const cx = 0.5 * (minX + maxX);
+      const cy = 0.5 * (minY + maxY);
+      const halfW = Math.max(1.0, 0.5 * (maxX - minX));
+      const halfH = Math.max(1.0, 0.5 * (maxY - minY));
+      const aspect = halfW / halfH;
+
+      const count = selected.length;
+      const positions = new Float32Array(count * 3);
+      const colors = new Float32Array(count * 3);
+      const alphas = new Float32Array(count);
+      const sizes = new Float32Array(count);
+      const eyeFlags = new Float32Array(count);
+      const seeds = new Float32Array(count);
+
+      const purple = new THREE.Color('#a855f7');
+      const cyanBlue = new THREE.Color('#60a5fa');
+      const hotCyan = new THREE.Color('#dbeafe');
+      const tmpColor = new THREE.Color();
+
+      for (let i = 0; i < count; i++) {
+        const p = selected[i];
+        // Normalized coords in [-1, 1] with Y-up for Three.js
+        const nx = (p.x - cx) / halfW;
+        const ny = -(p.y - cy) / halfH;
+
+        // World coordinates preserving aspect ratio of the Spider-Man mask
+        const wx = nx * aspect * 1.02;
+        const wy = ny * 1.02;
+
+        // 3D Head / Ellipsoid curvature: z = sqrt(max(0, 1 - x^2 - y^2))
+        const r2 = Math.min(0.995, nx * nx * 0.90 + ny * ny * 0.66);
+        let wz = Math.sqrt(Math.max(0.0, 1.0 - r2)) * 0.56;
+
+        // Detect eye region (bright eye bezels & rims in the mid-face band)
+        const inEyeBand = Math.abs(nx) >= 0.11 && Math.abs(nx) <= 0.80 && ny >= -0.34 && ny <= 0.28;
+        const isEye = inEyeBand && p.L > 118 ? Math.min(1.0, (p.L - 118) / 90.0) : 0.0;
+
+        if (isEye > 0.0) {
+          // Slightly recess/accent eye contour for crisp 3D depth relief
+          wz += isEye > 0.65 ? 0.025 : -0.035;
+        }
+
+        // Smooth chin alpha fade-out starting below the eye frames (ny < -0.36)
+        let chinFade = 1.0;
+        if (ny < -0.36) {
+          const tChin = Math.min(1.0, (-0.36 - ny) / 0.64);
+          chinFade = Math.pow(Math.max(0.0, 1.0 - tChin), 1.55);
+        }
+
+        // Left-to-right neon gradient (#a855f7 -> #60a5fa), blended with image intensity
+        const lr = Math.max(0.0, Math.min(1.0, (nx + 1.0) * 0.5));
+        tmpColor.copy(purple).lerp(cyanBlue, lr);
+        // Brighten crisp eye borders toward luminous ice-cyan-white
+        if (isEye > 0.5) {
+          tmpColor.lerp(hotCyan, 0.35 * isEye);
+        }
+        const intensity = 0.72 + 0.65 * Math.min(1.0, p.L / 220.0);
+
+        positions[i * 3] = wx;
+        positions[i * 3 + 1] = wy;
+        positions[i * 3 + 2] = wz;
+
+        colors[i * 3] = Math.min(1.8, tmpColor.r * intensity);
+        colors[i * 3 + 1] = Math.min(1.8, tmpColor.g * intensity);
+        colors[i * 3 + 2] = Math.min(1.8, tmpColor.b * intensity);
+
+        alphas[i] = Math.min(1.0, (0.42 + 0.58 * Math.min(1.0, p.L / 185.0)) * chinFade);
+        sizes[i] = (isEye > 0.4 ? 4.4 : 3.2) + Math.min(1.8, p.L / 160.0);
+        eyeFlags[i] = isEye;
+        seeds[i] = ((i * 0.61803398875) % 1.0) * Math.PI * 2.0;
+      }
+
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geometry.setAttribute('aAlpha', new THREE.BufferAttribute(alphas, 1));
+      geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+      geometry.setAttribute('aIsEye', new THREE.BufferAttribute(eyeFlags, 1));
+      geometry.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
+      return { geometry, count };
+    }
+
+    // ── Holographic ShaderMaterial ───────────────────────────────────────────
+    const uniforms = {
+      uTime: { value: 0.0 },
+      uPixelRatio: { value: renderer.getPixelRatio() },
+      uAudio: { value: 0.0 },
+      uIdle: { value: 1.0 },
+      uListen: { value: 0.0 },
+      uThink: { value: 0.0 },
+      uSpeak: { value: 0.0 },
+    };
+
+    const material = new THREE.ShaderMaterial({
+      uniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec3 color;
+        attribute float aAlpha;
+        attribute float aSize;
+        attribute float aIsEye;
+        attribute float aSeed;
+
+        uniform float uTime;
+        uniform float uPixelRatio;
+        uniform float uAudio;
+        uniform float uIdle;
+        uniform float uListen;
+        uniform float uThink;
+        uniform float uSpeak;
+
+        varying vec3 vColor;
+        varying float vAlpha;
+        varying float vEye;
+
+        void main() {
+          vec3 pos = position;
+          float dist = length(pos.xy);
+          float audio = uAudio;
+
+          // 1) IDLE: subtle 3D breathing scale
+          float breath = 1.0 + uIdle * 0.024 * sin(uTime * 1.7);
+          pos *= breath;
+
+          // 2) LISTENING: particles ripple outward from the center in sync with mic input
+          if (uListen > 0.001) {
+            float wave = sin(dist * 9.5 - uTime * 7.5) * 0.5 + 0.5;
+            float amp = (0.025 + 0.11 * audio) * uListen;
+            vec2 dir = dist > 0.001 ? normalize(pos.xy) : vec2(0.0);
+            pos.xy += dir * wave * amp * 0.55;
+            pos.z += wave * amp;
+          }
+
+          // 3) THINKING: gentle 3D swirl / harmonic orbital vibration
+          if (uThink > 0.001) {
+            float angle = uTime * 2.4 + aSeed + dist * 3.0;
+            float swirl = 0.028 * uThink * (0.5 + 0.5 * sin(uTime * 1.8 + dist * 2.5));
+            pos.x += cos(angle) * swirl;
+            pos.y += sin(angle * 1.15) * swirl * 0.85;
+            pos.z += sin(uTime * 3.2 + aSeed) * 0.032 * uThink;
+          }
+
+          // 4) SPEAKING: point cloud expands/pulses dynamically with TTS audio amplitude
+          if (uSpeak > 0.001) {
+            float pulse = (0.03 + 0.13 * audio) * uSpeak;
+            float wave = 0.65 + 0.35 * sin(dist * 6.0 - uTime * 9.0);
+            pos *= (1.0 + pulse * 0.55 * wave);
+            pos.z += aIsEye * (0.04 + 0.09 * audio) * uSpeak;
+          }
+
+          vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+          gl_Position = projectionMatrix * mvPosition;
+
+          float sizeBoost = 1.0 + uSpeak * (0.12 + 0.22 * audio) * aIsEye + uListen * 0.12 * audio;
+          gl_PointSize = clamp(aSize * sizeBoost * uPixelRatio * (3.15 / -mvPosition.z), 1.3, 18.0);
+
+          // Color modulation: thinking purple-to-cyan shift, speaking eye surge
+          vec3 col = color;
+          if (uThink > 0.001) {
+            float shift = 0.5 + 0.5 * sin(uTime * 3.4 - pos.x * 2.5 + pos.y * 1.5);
+            vec3 thinkC = mix(vec3(0.66, 0.33, 0.97), vec3(0.38, 0.72, 1.0), shift);
+            col = mix(col, thinkC * 1.25, 0.55 * uThink);
+          }
+          if (uSpeak > 0.001) {
+            float eyeGlow = 1.0 + aIsEye * (0.22 + 0.52 * audio) * uSpeak;
+            col *= eyeGlow;
+            col += vec3(0.08, 0.16, 0.28) * aIsEye * audio * uSpeak;
+          }
+          if (uListen > 0.001) {
+            col *= (1.0 + 0.32 * audio * uListen);
+          }
+
+          vColor = col;
+          vAlpha = aAlpha;
+          vEye = aIsEye;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vColor;
+        varying float vAlpha;
+        varying float vEye;
+
+        void main() {
+          vec2 uv = gl_PointCoord - vec2(0.5);
+          float d = length(uv);
+          if (d > 0.5) discard;
+
+          // Crisp glowing dot core + soft neon rim
+          float core = smoothstep(0.5, 0.08, d);
+          float hot = smoothstep(0.28, 0.0, d);
+          vec3 col = vColor * (0.85 + 0.65 * hot);
+          float alpha = core * vAlpha;
+          gl_FragColor = vec4(col * alpha, alpha);
+        }
+      `,
+    });
+
+    const maskGroup = new THREE.Group();
+    scene.add(maskGroup);
+
+    let particleCount = 0;
+    loadImage(MASK_URL)
+      .then((img) => {
+        const { geometry, count } = sampleMaskPointsFromImage(img);
+        particleCount = count;
+        const points = new THREE.Points(geometry, material);
+        maskGroup.add(points);
+        window.__SPIDY_READY__ = { ready: true, points: count };
+      })
+      .catch((err) => {
+        console.error('Failed to load spidey_mask.jpg:', err);
+        window.__SPIDY_READY__ = { ready: false, error: String(err) };
+      });
+
+    // ── Animation loop (60 FPS) ──────────────────────────────────────────────
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, clock.getDelta());
+      const t = clock.elapsedTime;
+      uniforms.uTime.value = t;
+
+      // Smooth audio attack/release
+      const audioRate = targetAudio > smoothAudio ? 0.35 : 0.14;
+      smoothAudio += (targetAudio - smoothAudio) * Math.min(1.0, audioRate * dt * 60.0);
+      uniforms.uAudio.value = smoothAudio;
+
+      // Smooth state weight transitions
+      const blend = Math.min(1.0, dt * 6.0);
+      for (const k of Object.keys(stateWeights)) {
+        const tgt = k === currentState ? 1.0 : 0.0;
+        stateWeights[k] += (tgt - stateWeights[k]) * blend;
+      }
+      uniforms.uIdle.value = stateWeights.idle;
+      uniforms.uListen.value = stateWeights.listening;
+      uniforms.uThink.value = stateWeights.thinking;
+      uniforms.uSpeak.value = stateWeights.speaking;
+
+      // 3D Head Pose by State
+      const idleYaw = Math.sin(t * 0.75) * 0.13;
+      const idleBob = Math.sin(t * 1.4) * 0.035;
+      const listenPitch = 0.16 * stateWeights.listening; // slight forward tilt toward user
+      const speakYaw = Math.sin(t * 2.1) * 0.08 * stateWeights.speaking;
+      const speakPitch = -0.05 * smoothAudio * stateWeights.speaking;
+      const thinkYaw = Math.sin(t * 1.2) * 0.18 * stateWeights.thinking;
+
+      maskGroup.rotation.y = idleYaw * (1.0 - 0.5 * stateWeights.listening) + speakYaw + thinkYaw;
+      maskGroup.rotation.x = listenPitch + speakPitch + Math.cos(t * 0.55) * 0.03 * stateWeights.idle;
+      maskGroup.position.y = idleBob * stateWeights.idle + Math.sin(t * 2.8) * 0.018 * stateWeights.speaking;
+
+      // Dynamic UnrealBloomPass tuning (crisp neon halo without washing out)
+      bloomPass.strength = 0.62
+        + 0.26 * smoothAudio * (stateWeights.speaking + stateWeights.listening)
+        + 0.16 * stateWeights.thinking * (0.5 + 0.5 * Math.sin(t * 3.0));
+      bloomPass.radius = 0.34 + 0.08 * smoothAudio;
+      bloomPass.threshold = 0.56 - 0.05 * stateWeights.speaking * smoothAudio;
+
+      composer.render();
+    }
+
+    animate();
+
+    // ── Resize handling ──────────────────────────────────────────────────────
+    window.addEventListener('resize', () => {
+      const w = Math.max(2, window.innerWidth);
+      const h = Math.max(2, window.innerHeight);
+      const pr = Math.min(window.devicePixelRatio || 1, 2);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setPixelRatio(pr);
+      renderer.setSize(w, h);
+      composer.setSize(w, h);
+      bloomPass.setSize(w, h);
+      uniforms.uPixelRatio.value = pr;
+    });
+  </script>
+</body>
+</html>

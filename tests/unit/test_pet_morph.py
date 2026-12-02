@@ -1,4 +1,3 @@
-import math
 import time
 
 import pytest
@@ -25,7 +24,7 @@ def _img():
     return img
 
 
-def test_dots_start_on_the_pet_and_end_on_the_blob_sphere(app):
+def test_dots_start_on_pet_and_end_on_two_reference_lenses(app):
     dots = morph.sample_dots(_img(), QPointF(100, 100))
     assert 0 < len(dots) <= morph.MAX_DOTS
     target, r = QPointF(900, 400), 120.0
@@ -33,7 +32,11 @@ def test_dots_start_on_the_pet_and_end_on_the_blob_sphere(app):
         x, y, a, _ = morph.dot_state(d, 0.0, target, r)
         assert (x, y) == (d["sx"], d["sy"]) and a == 1.0
         x, y, _, _ = morph.dot_state(d, morph.FLIGHT_END, target, r)
-        assert math.hypot(x - target.x(), y - target.y()) <= r + 1e-6
+        assert x == pytest.approx(target.x() + r*d['eye'][0])
+        assert y == pytest.approx(target.y() + r*d['eye'][1])
+        assert abs(x-target.x()) > r*.4  # The dark space between the eyes stays empty.
+        assert abs(x-target.x()) < r*2.7
+        assert abs(y-target.y()) < r*1.3
         assert morph.dot_state(d, morph.TOTAL, target, r)[2] == 0.0
 
 

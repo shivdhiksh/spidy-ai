@@ -341,6 +341,10 @@ class ExecutionLoop:
                     return task.mark_failed(f"Prerequisite dependency '{dep_id}' was not completed."), None, None
 
         # ── Authority check BEFORE execution (M16) ─────────────────────────
+        from spidy.permissions.local_policy import termination_requested, BLOCKED_REPLY
+        action = task.action or {}
+        if termination_requested(f"{task.utterance} {action}", str(action.get("action", ""))):
+            return task.mark_skipped(BLOCKED_REPLY), None, None
         authority_label = "T0/SAFE"
         if self._authority is not None:
             authority_label = self._authority.level_label(task)

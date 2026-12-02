@@ -2,14 +2,14 @@
 Pet -> HUD morph
 ================
 When the HUD opens while the desktop pet is on screen (pet clicked, "Hey Spidy", "Wake up Spidy"),
-the pet bursts into holographic violet dots that roll round the screen in a ring and spiral into the HUD's
-dot blob, and the HUD fades in underneath them. The whole thing takes TOTAL (1.3 s).
+the pet bursts into red holographic light that flows around the screen, gathers into the
+dashboard's two eye lenses, and fades into the matching face as the dashboard opens.
 
 Timeline (seconds)
-    0.00-0.30  dissolve: the pet's pixels become glowing dots that drift apart
-    0.30-0.85  flight: the dots stream along curved paths toward the blob (staggered)
-    0.85       the HUD starts its own fade-in
-    0.85-1.30  swirl: the dots settle onto a spinning sphere where the blob is, then fade out
+    0.00-0.15  dissolve: the pet's pixels become glowing dots that drift apart
+    0.15-0.95  flight: the dots stream around the screen (staggered)
+    0.95-1.40  gather: the flow converges on the exact lens artwork
+    1.20-1.80  handoff: the dashboard opens and the red light fades away
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from __future__ import annotations
 import math
 import random
 
-from PySide6.QtCore import QObject, QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtCore import QObject, QPointF, QRect, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QRadialGradient
 from PySide6.QtWidgets import QWidget
 
@@ -26,11 +26,11 @@ DISSOLVE = 0.15          # burst: the pet is gone almost at once
 GHOST = 0.06             # how long the pet picture lingers while it bursts
 RING_IN = 0.45           # dots fly out onto a big ring around the screen
 SPIRAL_AT = 0.95         # ring starts spiralling into the UI
-FLIGHT_END = 1.40        # every dot has reached the blob sphere
+FLIGHT_END = 1.40        # every dot has reached one of the two eye lenses
 HUD_AT = 1.20
 MAX_DOTS = 520
-_VIOLET = (168, 120, 255)
-_CYAN = (120, 220, 255)
+_RED = (255, 38, 72)
+_HOT_RED = (255, 155, 167)
 
 
 def _ease(t: float) -> float:
@@ -57,9 +57,12 @@ def sample_dots(img: QImage, origin: QPointF, step: int = 4, limit: int = MAX_DO
             "drift": (math.cos(ang) * rng.uniform(4, 22), math.sin(ang) * rng.uniform(4, 22)),
             "delay": rng.uniform(0.0, 0.18),
             "bend": rng.uniform(-0.45, 0.45),
-            "theta": rng.uniform(0, math.tau), "phi": math.acos(rng.uniform(-1, 1)),
+            "theta": rng.uniform(0, math.tau),
             "size": rng.uniform(1.6, 3.2),
         })
+    from spidy.ui.dashboard.particle_mask import eye_anchors
+    for dot, eye in zip(dots, eye_anchors(len(dots))):
+        dot['eye'] = eye
     return dots
 
 
@@ -71,19 +74,18 @@ def dot_state(d: dict, t: float, target: QPointF, radius: float, ring=None):
     dx, dy = d["drift"]
     k = _ease(t / DISSOLVE)
     px, py = sx + dx * k, sy + dy * k                       # end of the dissolve
-    # final spot on the spinning sphere
-    spin = d["theta"] + max(0.0, t - FLIGHT_END) * 5.0
-    ex = target.x() + radius * math.sin(d["phi"]) * math.cos(spin)
-    ey = target.y() + radius * math.cos(d["phi"])
+    # Fixed destinations match the hero's reference texture, including the dark centre gap.
+    ex = target.x() + radius * d['eye'][0]
+    ey = target.y() + radius * d['eye'][1]
     if t <= DISSOLVE:
-        return px, py, 1.0, k
+        return px, py, 1.0, 1.0  # The burst is red from its first frame.
     rc, rr = ring if ring is not None else (target, radius * 2.5)
     ang = d["theta"] + 6.0 * (t - DISSOLVE)                  # rolling round the ring
     # 1) burst position -> onto the ring
     f1 = _ease((t - DISSOLVE - d["delay"]) / RING_IN)
     rx, ry = rc.x() + rr * math.cos(ang), rc.y() + rr * math.sin(ang)
     x, y = px + (rx - px) * f1, py + (ry - py) * f1
-    # 2) ring spirals in: centre slides to the blob, radius shrinks, then lands on the sphere
+    # 2) the ring flows inward and separates into the two pointed eye lenses
     f2 = _ease((t - SPIRAL_AT - d["delay"] * 0.5) / max(0.05, FLIGHT_END - SPIRAL_AT - d["delay"] * 0.5))
     if f2 > 0:
         cx = rc.x() + (target.x() - rc.x()) * f2
@@ -137,8 +139,8 @@ class MorphOverlay(QWidget):
         self._hud_fired = False
         self.t = 0.0
         # cover everything between the pet and the HUD
-        xs = [d["sx"] for d in dots] + [target.x() - radius * 1.6, target.x() + radius * 1.6]
-        ys = [d["sy"] for d in dots] + [target.y() - radius * 1.6, target.y() + radius * 1.6]
+        xs = [d["sx"] for d in dots] + [target.x() - radius * 2.8, target.x() + radius * 2.8]
+        ys = [d["sy"] for d in dots] + [target.y() - radius * 1.4, target.y() + radius * 1.4]
         box = QRect(int(min(xs)) - 260, int(min(ys)) - 260, int(max(xs) - min(xs)) + 520,
                     int(max(ys) - min(ys)) + 520)
         virt = QRect()
@@ -184,22 +186,33 @@ class MorphOverlay(QWidget):
             p.setOpacity(1.0)
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
         tgt = self.target - off
-        # glow core where the blob forms
+        # Two red glow cores follow the lenses; the bridge between the eyes stays dark.
         if t > DISSOLVE:
             g = min(1.0, (t - DISSOLVE) / 0.4) * (1.0 if t < FLIGHT_END else
                                                    max(0.0, 1 - (t - FLIGHT_END) / (TOTAL - FLIGHT_END)))
-            rg = QRadialGradient(tgt, self.radius * 1.5)
-            rg.setColorAt(0.0, QColor(150, 100, 255, int(110 * g)))
-            rg.setColorAt(1.0, QColor(60, 20, 140, 0))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(rg)
-            p.drawEllipse(tgt, self.radius * 1.5, self.radius * 1.5)
+            for side in (-1, 1):
+                centre = tgt + QPointF(side*self.radius*1.25, 0)
+                rg = QRadialGradient(centre, self.radius*.9)
+                rg.setColorAt(0.0, QColor(255, 24, 60, int(45*g)))
+                rg.setColorAt(1.0, QColor(180, 10, 30, 0))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(rg)
+                p.drawEllipse(centre, self.radius*.9, self.radius*.9)
+        # Crossfade the arriving particles through the actual lenses, then disappear.
+        if t >= 1.05:
+            from spidy.ui.dashboard.particle_mask import ParticleMask
+            opacity = _ease((t-1.05)/.35) * (1 if t < FLIGHT_END else
+                        max(0, 1-(t-FLIGHT_END)/(TOTAL-FLIGHT_END)))
+            p.save()
+            p.setOpacity(opacity)
+            ParticleMask().paint(p, tgt.x(), tgt.y(), self.radius, phase=0, level=0, rings=False)
+            p.restore()
         p.setPen(Qt.PenStyle.NoPen)
         for i, d in enumerate(self.dots):
             x, y, a, mix = dot_state(d, t, self.target, self.radius, self.ring)
             if a <= 0.01:
                 continue
-            hue = _CYAN if i % 5 == 0 else _VIOLET
+            hue = _HOT_RED if i % 5 == 0 else _RED
             r, g_, b = (int(c0 + (c1 - c0) * mix) for c0, c1 in zip(d["c"], hue))
             pos = QPointF(x, y) - off
             s = d["size"] * (1.0 + 0.6 * mix)
@@ -227,14 +240,14 @@ class HudMorph(QObject):
         ov = self._overlay
         return ov.isVisible() and not ov.isMinimized() and ov.windowOpacity() > 0.05
 
-    def _blob_target(self) -> tuple[QPointF, float]:
+    def _eye_target(self) -> tuple[QPointF, float]:
         ov = self._overlay
         hero = getattr(ov, "hero", None)
         pos = getattr(type(ov), "_session_pos", None)
         top_left = pos if pos is not None else QPointF(ov.pos())
         if hero is not None and hero.width() > 0:
             c = hero.mapTo(ov, hero.rect().center())
-            r = min(hero.width(), hero.height()) * 0.33
+            r = getattr(hero, 'SPHERE_R', 150) * getattr(hero, 'k', 1)
             return QPointF(top_left.x() + c.x(), top_left.y() + c.y()), max(40.0, r)
         return QPointF(top_left.x() + ov.width() / 2, top_left.y() + ov.height() / 2), 110.0
 
@@ -257,7 +270,9 @@ class HudMorph(QObject):
             dots = sample_dots(img, origin)
             pet._hide_now()
             self._overlay.ensure_valid_geometry()
-            target, radius = self._blob_target()
+            if hasattr(self._overlay, 'show_page'):
+                self._overlay.show_page('Home')
+            target, radius = self._eye_target()
         except Exception:  # noqa: BLE001 -- never let the effect block opening Spidy
             pet.away = False
             pet._hide_now()

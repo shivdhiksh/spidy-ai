@@ -10,12 +10,19 @@ Artwork for the dashboard (all drawn with QPainter, no image files):
 from __future__ import annotations
 
 import math
-import random
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
-    QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap,
-    QRadialGradient, QTransform,
+    QBrush,
+    QColor,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPainterPathStroker,
+    QPen,
+    QPixmap,
+    QRadialGradient,
+    QTransform,
 )
 
 from spidy.ui.dashboard import palette as pal
@@ -295,42 +302,39 @@ def draw_card(p: QPainter, rect: QRectF, radius: float = 20.0, strength: float =
 
 # ── Background ──────────────────────────────────────────────────────────────
 
-def make_background(w: int, h: int, dpr: float = 1.0, k: float = 1.0) -> QPixmap:
-    """Cosmic Violet backdrop: indigo-black, a violet glow behind the blob, cooler blue glows in the
-    corners, faint star dust, a vignette and the rounded outer frame."""
+def make_background(w: int, h: int, dpr: float = 1.0, k: float = 1.0, home: bool = True) -> QPixmap:
+    """Selected companion shell: left rail, open stage, conversation column and quiet footer."""
     pm = QPixmap(max(1, int(w * dpr)), max(1, int(h * dpr)))
     pm.setDevicePixelRatio(dpr)
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.fillRect(0, 0, w, h, pal.BG)
-
-    for cxr, cyr, rr, col, a in ((0.47, 0.34, 0.45, pal.GLOW, 70), (0.15, 0.95, 0.5, pal.GLOW_2, 34),
-                                 (0.95, 0.05, 0.35, pal.GLOW_2, 26)):
-        glow = QRadialGradient(QPointF(w * cxr, h * cyr), w * rr)
-        glow.setColorAt(0.0, pal.with_alpha(col, a))
-        glow.setColorAt(0.6, pal.with_alpha(col, a // 4))
-        glow.setColorAt(1.0, pal.with_alpha(col, 0))
-        p.fillRect(0, 0, w, h, QBrush(glow))
-
-    rnd = random.Random(21)
-    p.setPen(Qt.PenStyle.NoPen)
-    for _ in range(int(w * h / 700)):                       # faint star dust
-        x, y = rnd.uniform(0, w), rnd.uniform(0, h)
-        p.setBrush(QBrush(pal.with_alpha(pal.RED_BRIGHT, rnd.randint(4, 22))))
-        p.drawRect(QRectF(x, y, 1, 1))
-
-    vg = QRadialGradient(QPointF(w / 2, h / 2), math.hypot(w, h) * 0.56)
-    vg.setColorAt(0.6, QColor(0, 0, 0, 0))
-    vg.setColorAt(1.0, QColor(0, 0, 0, 170))
-    p.fillRect(0, 0, w, h, QBrush(vg))
-
-    inset = 24 * k
-    frame = QRectF(inset, inset, w - 2 * inset, h - 2 * inset)
+    p.fillRect(0, 0, w, h, QColor('#0c090b'))
+    p.scale(k, k)
+    p.setPen(QPen(QColor('#35242a'), 1))
+    p.setBrush(QColor('#100b0e'))
+    p.drawRoundedRect(QRectF(246, 140, 1266, 738), 16, 16)
+    if not home:
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(QRectF(1, 1, 1534, 958), 18, 18)
+        p.end()
+        return pm
+    p.setBrush(QColor('#150f13'))
+    p.drawRoundedRect(QRectF(1118, 140, 394, 738), 16, 16)
+    p.drawLine(QPointF(1118, 156), QPointF(1118, 862))
+    glow = QRadialGradient(QPointF(676, 402), 385)
+    glow.setColorAt(0, QColor(104, 12, 36, 22))
+    glow.setColorAt(1, QColor(104, 12, 36, 0))
+    p.fillRect(QRectF(248, 180, 868, 430), glow)
+    from spidy.ui.dashboard.base import text
+    text(p, QRectF(274, 152, 330, 28), 'COMPANION', pal.font(10, spacing=2), pal.MUTED)
+    text(p, QRectF(825, 152, 255, 28), 'Your desktop. Your companion.', pal.font(10.5), pal.MUTED,
+         Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    text(p, QRectF(278, 575, 175, 28), 'HOLOGRAPHIC INTERFACE', pal.font(7, spacing=1), pal.FAINT)
+    text(p, QRectF(906, 575, 173, 28), 'SP / 01   ·   NEURAL LINK', pal.font(7, spacing=1), pal.FAINT,
+         Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
     p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(pal.with_alpha(pal.RED_BRIGHT, 60), 1.0))
-    p.drawRoundedRect(frame, 40 * k, 40 * k)
-    p.setPen(QPen(pal.with_alpha(pal.RED_BRIGHT, 18), 1.0))
-    p.drawRoundedRect(frame.adjusted(5, 5, -5, -5), 36 * k, 36 * k)
+    p.setPen(QPen(QColor('#35242a'), 1))
+    p.drawRoundedRect(QRectF(1, 1, 1534, 958), 18, 18)
     p.end()
     return pm
 

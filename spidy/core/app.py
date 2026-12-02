@@ -128,6 +128,7 @@ class SpidyCore:
         self._voice_controller: "ContinuousVoiceController | None" = None
         self._observer_mgr: ObserverManager | None = None
         self._brain: Brain | None = None
+        self._cloud_bridge = None
         self._memory_mgr: MemoryManager | None = None
         self._vision_mgr: VisionManager | None = None
         self._knowledge_mgr: KnowledgeManager | None = None
@@ -263,8 +264,13 @@ class SpidyCore:
 
     async def _on_ui_closed(self, event: Any) -> None:
         """The window's X: stop talking and drop running tasks, but stay alive listening for the wake word."""
-        log.info("[SPIDY LIFECYCLE] window closed -- stopping speech and tasks; wake listener stays on.")
-        await self._halt_activity()
+        background = getattr(self._brain, '_phone_actions', None)
+        if background is not None and background.has_work():
+            log.info('[SPIDY LIFECYCLE] window closed -- background work continues; stopping desktop speech.')
+            if self._voice_controller is not None:
+                self._voice_controller.halt()
+        else:
+            await self._halt_activity()
         vc = self._voice_controller
         if vc is not None:
             try:
@@ -644,6 +650,15 @@ class SpidyCore:
                     user_name=self._settings.app.user_name,
                 )
                 await self._brain.start()
+                from spidy.desktop.cloud_bridge import CloudLaptopBridge
+                self._cloud_bridge = CloudLaptopBridge.configured(self._answer_phone_text)
+                if self._cloud_bridge is not None:
+                    self._cloud_bridge.start()
+                from spidy.desktop.phone_actions import PhoneActions
+                self._brain._phone_actions = PhoneActions(
+                    self._request_phone_call, self._brain.run_goal, self._announce_background,
+                )
+                await self._brain._phone_actions.start()
                 log.info("Brain running. Ready to process utterances.")
 
                 # ── Start Brain↔UI bridge ─────────────────────────────────
@@ -881,6 +896,96 @@ class SpidyCore:
         except EOFError:
             raise
 
+    async def _answer_phone_text(self, text: str, sid: str) -> str:
+        if self._brain is None:
+            raise RuntimeError("Spidy is still starting. Try again in a moment.")
+        from spidy.brain.goal_intent_classifier import GoalIntentClassifier
+        from spidy.brain.intent_classifier import IntentClassifier
+        import re
+
+        text = re.sub(
+            r"^(open|launch) (?:way score|vs score|we score|vee ess code)[.!]?$",
+            r"\1 VS Code", text.strip(), flags=re.IGNORECASE,
+        )
+        if re.fullmatch(r"(?:please )?cancel(?: (?:that|the task|task|goal|the current goal|the current task))?[.!]?", text, re.IGNORECASE):
+            stopped = await self._brain.cancel_goal()
+            return "I stopped the current task." if stopped else "There isn't a task running right now."
+
+        intent = await IntentClassifier().classify(text)
+        if intent.action == "cancel_goal":
+            stopped = await self._brain.cancel_goal()
+            reply = "I stopped the current task." if stopped else "There isn't a task running right now."
+        elif intent.action in _CHAT_PIPELINE_ACTIONS or intent.action == "launch_app":
+            reply = await self._brain.process(text, session_id=sid)
+        elif GoalIntentClassifier().is_executable(intent):
+            reply = await self._brain.run_goal(text, session_id=sid)
+        else:
+            reply = await self._brain.process(text, session_id=sid)
+
+        return (reply or "I don't have a response for that yet.").strip()
+
+    async def _phone_pipeline(self):
+        if not hasattr(self, "_phone_pipeline_lock"):
+            self._phone_pipeline_lock = asyncio.Lock()
+        async with self._phone_pipeline_lock:
+            if getattr(self, "_phone_conversation", None) is None:
+                from spidy.desktop.phone_voice import PhoneConversation
+                from spidy.perception.voice.tts.piper import PiperTTSEngine
+                cfg = self._settings.voice
+                desktop_tts = getattr(self._voice_engine, "_tts", None)
+                tts = desktop_tts if isinstance(desktop_tts, PiperTTSEngine) else getattr(desktop_tts, "_fallback", None)
+                if not isinstance(tts, PiperTTSEngine) or not getattr(tts, "_loaded", False):
+                    tts = PiperTTSEngine(voice=cfg.tts.voice, speed=cfg.tts.speed, volume=1.0)
+                    await asyncio.to_thread(tts.load)
+                recognizer = getattr(self._voice_engine, "_recognizer", None)
+                if recognizer is None:
+                    from spidy.perception.voice.stt.whisper import FasterWhisperRecognizer
+                    recognizer = FasterWhisperRecognizer(model_size=cfg.stt.model, device=cfg.stt.device, compute_type=cfg.stt.compute_type, language=cfg.stt.language)
+                    await asyncio.to_thread(recognizer.load)
+                self._phone_conversation = PhoneConversation(self._answer_phone_text, recognizer, tts)
+            return self._phone_conversation
+
+    async def _process_phone_audio(self, pcm: bytes, call_id: str) -> dict:
+        return await (await self._phone_pipeline()).voice(pcm, call_id)
+
+    async def _process_phone_greeting(self, session: str, announcement: str = "") -> dict:
+        return await (await self._phone_pipeline()).greeting(session, announcement)
+
+    async def _request_phone_call(self, announcement: str) -> None:
+        """Request a real ring on the Qt-owned bridge and await a ring or a concrete error."""
+        if getattr(self, '_cloud_bridge', None) is not None:
+            await self._cloud_bridge.notify(announcement)
+            return
+        bridge = getattr(self._ui_app, '_bridge', None)
+        if bridge is None:
+            raise RuntimeError('The phone bridge is not ready. Start the Spidy desktop dashboard.')
+        await (await self._phone_pipeline()).prepare_greeting(announcement)
+        loop = asyncio.get_running_loop()
+        result = loop.create_future()
+
+        def receive(ok, message):
+            def resolve():
+                if not result.done():
+                    if ok:
+                        result.set_result(None)
+                    else:
+                        result.set_exception(RuntimeError(message))
+            loop.call_soon_threadsafe(resolve)
+
+        bridge.phone_call_requested.emit(announcement, receive)
+        await asyncio.wait_for(result, timeout=100)
+
+    async def _announce_background(self, text: str) -> None:
+        from spidy.brain.events import BrainResponseReadyEvent
+        await self._bus.publish(BrainResponseReadyEvent(
+            session_id='background:updates', response_text=text, decision_mode='background_update',
+        ))
+
+    async def _process_phone_message(self, text: str, session: str) -> dict:
+        # Text messaging works even when audio hardware or models are unavailable.
+        reply = await self._answer_phone_text(text, f"phone:{session}")
+        return {"text": text, "reply": reply}
+
     def _start_ui_thread(self, loop: asyncio.AbstractEventLoop, start_hidden: bool = False) -> None:
         """
         Start the Qt overlay UI in a dedicated daemon thread.
@@ -895,6 +1000,14 @@ class SpidyCore:
         def _on_ui_quit() -> None:
             asyncio.run_coroutine_threadsafe(self.request_shutdown(), loop)
 
+        def _phone_request(coroutine):
+            future = asyncio.run_coroutine_threadsafe(coroutine, loop)
+            try:
+                return future.result(timeout=900)
+            except TimeoutError:
+                future.cancel()
+                raise RuntimeError("Spidy took too long to answer. Please try again.")
+
         def _run_qt() -> None:
             try:
                 from spidy.ui.app import SpidyApp
@@ -904,6 +1017,9 @@ class SpidyCore:
                     loop=loop,
                     start_hidden=start_hidden,
                     on_quit=_on_ui_quit,
+                    phone_audio_handler=lambda pcm, sid: _phone_request(self._process_phone_audio(pcm, sid)),
+                    phone_message_handler=lambda text, sid: _phone_request(self._process_phone_message(text, sid)),
+                    phone_greeting_handler=lambda sid, announcement="": _phone_request(self._process_phone_greeting(sid, announcement)),
                 )
                 self._ui_app.start()
                 exit_code = self._ui_app.run()
@@ -943,6 +1059,8 @@ class SpidyCore:
 
         self._transition(LifecycleState.STOPPING)
         log.info("Stopping Spidy...")
+        if self._cloud_bridge is not None:
+            await self._cloud_bridge.stop()
 
         # Stop Qt UI (signal quit from asyncio side)
         if self._ui_app is not None:

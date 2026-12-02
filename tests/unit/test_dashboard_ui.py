@@ -18,8 +18,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from spidy.ui.dashboard import DashboardWindow  # noqa: E402
-from spidy.ui.dashboard.base import REF_W  # noqa: E402
-from spidy.ui.dashboard.panels import DOCK, DOCK_X, NAV_ITEMS, QUICK, SUGGESTIONS  # noqa: E402
+from spidy.ui.dashboard.panels import NAV_ITEMS, SUGGESTIONS  # noqa: E402
 from spidy.ui.dashboard.stats import pretty_cpu, pretty_gpu  # noqa: E402
 
 OVERLAY_API = [
@@ -36,12 +35,20 @@ def qapp():
 
 
 @pytest.fixture
-def win(qapp):
+def win(qapp, monkeypatch):
+    # UI checks must never start a second bridge against the user's paired phone.
+    monkeypatch.setattr("spidy.desktop.phone_call.load_pairing_key", lambda: "")
+    monkeypatch.setattr("spidy.ui.dashboard.stats.StatsWorker.start", lambda self: None)
+    monkeypatch.setattr("spidy.ui.dashboard.pages._Worker.run", lambda self, fn: None)
     w = DashboardWindow(animate=False, weather=(False, 0.0, 0.0), city="Testville")
     w.stats.stop()
     yield w
     w.stats.stop()
     w.close()
+    from PySide6.QtCore import QCoreApplication, QEvent
+    w.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    qapp.processEvents()
 
 
 def click(widget, ref_x: float, ref_y: float) -> None:
@@ -68,16 +75,17 @@ def test_navigation_switches_pages(win):
 
 def test_clicking_a_nav_item_opens_its_page(win):
     idx = [n for n, _ in NAV_ITEMS].index("Chat")
-    click(win.rail, 120, 150 + idx * 62 + 27)
+    click(win.rail, 120, win.rail._row(idx).center().y())
     assert win.rail.current == "Chat" and win.chat.isVisibleTo(win)
 
 
-@pytest.mark.parametrize("idx", range(6))
+@pytest.mark.parametrize("idx", range(3))
 def test_dock_buttons_send_their_commands(win, idx):
     got: list[str] = []
     win.command_submitted.connect(got.append)
-    cmd = DOCK[idx][2]
-    click(win.dock, DOCK_X[idx] + 60, 36)
+    cmd = win.dock.ITEMS[idx][2]
+    r = win.dock._slot(idx)
+    click(win.dock, r.center().x(), r.center().y())
     if cmd.startswith("__page__:"):
         assert got == [] and win._page == cmd.split(":", 1)[1]
     else:
@@ -87,15 +95,21 @@ def test_dock_buttons_send_their_commands(win, idx):
 def test_mic_button_is_the_microphone(win):
     hits: list[int] = []
     win.mic_button_clicked.connect(lambda: hits.append(1))
-    click(win.voice, 420, 160)
+    r = win.voice._mic_rect()
+    click(win.voice, r.center().x(), r.center().y())
     assert hits == [1]
 
 
-def test_suggestions_run_a_command_or_open_a_page(win):
+def test_suggestions_run_a_command_or_open_a_page(win, monkeypatch):
+    calls = []
+    monkeypatch.setattr(win, "_call_phone", lambda: calls.append(True))
     got: list[str] = []
     win.command_submitted.connect(got.append)
     for i, (_icon, _label, cmd) in enumerate(SUGGESTIONS):
-        click(win.sugg, 120, 40 + i * 48 + 23)
+        click(win.sugg, 120, win.sugg._row(i).center().y())
+        if cmd == "__call_phone__":
+            assert calls == [True]
+            continue
         if cmd.startswith("__page__:"):
             assert win._page == cmd.split(":", 1)[1]
             win.show_page("Home")
@@ -103,28 +117,126 @@ def test_suggestions_run_a_command_or_open_a_page(win):
             assert got[-1] == cmd
 
 
-def test_risky_quick_actions_need_confirmation(win):
-    got: list[str] = []
-    win.command_submitted.connect(got.append)
-    click(win.quick, 35, 90)                       # Shutdown
-    assert win.confirm.isVisibleTo(win) and got == []
-    click(win.confirm, REF_W / 2 + 105, 587)       # Cancel
-    assert got == [] and not win.confirm.isVisibleTo(win)
-    click(win.quick, 35, 90)
-    click(win.confirm, REF_W / 2 - 105, 587)       # Confirm
-    assert got == [QUICK[0][2]]
+def test_phone_card_calls_the_real_phone_path(win, monkeypatch):
+    got = []
+    monkeypatch.setattr(win, '_call_phone', lambda: got.append('call'))
+    click(win.phone_card, 175, 48)
+    assert got == ['call']
+
+
+def test_automated_call_only_acknowledges_a_real_ring(win, monkeypatch):
+    from types import SimpleNamespace
+    win._phone_pair = 'ab'*16
+    win._phone_url = 'http://100.64.0.1:47831'
+    win._phone_hub = SimpleNamespace(running=True, stop=lambda: None)
+    started, results = [], []
+    monkeypatch.setattr(win, '_call_phone', lambda **kwargs: started.append(kwargs))
+    win.request_phone_call('The project is ready.', lambda ok, message: results.append((ok, message)))
+    assert started == [{'announcement': 'The project is ready.'}]
+    assert results == []
+    win._phone_update('ringing', False)
+    assert results == [(True, 'ringing')]
+
+
+def test_unpaired_automated_call_returns_error_without_pairing_dialog(win):
+    results = []
+    win.request_phone_call('Done.', lambda ok, message: results.append((ok, message)))
+    assert not results[0][0] and 'Pair' in results[0][1]
+
+
+def test_network_failure_does_not_erase_phone_pairing(win):
+    win._phone_pair = 'ab'*16
+    win._phone_update('Phone is not connected', True)
+    assert win._phone_pair == 'ab'*16
+
+
+def test_saved_phone_connection_retries_when_tailscale_becomes_ready(win, monkeypatch):
+    from types import SimpleNamespace
+    attempts = []
+    win._phone_pair = 'ab'*16
+    monkeypatch.setattr(win, '_call_phone', lambda prepare_only: attempts.append(prepare_only))
+    win.hide()
+    win._restore_phone_connection()
+    win._phone_quiet = True
+    win._phone_update('tailscale_error:Tailscale is still starting', True)
+    win._restore_phone_connection()
+    assert attempts == [True, True]
+    assert win._phone_pair == 'ab'*16
+    win._phone_hub = SimpleNamespace(running=True, stop=lambda: None)
+    win._restore_phone_connection()
+    assert len(attempts) == 2
+    assert win._phone_reconnect.isActive()
+
+
+def test_phone_recovery_does_not_duplicate_start_or_restart_during_shutdown(win, monkeypatch):
+    attempts = []
+    win._phone_pair = 'ab'*16
+    monkeypatch.setattr(win, '_call_phone', lambda prepare_only: attempts.append(prepare_only))
+    win._phone_starting = True
+    win._restore_phone_connection()
+    win._phone_starting = False
+    win._phone_busy = True
+    win._restore_phone_connection()
+    win._phone_busy = False
+    win._stop_phone_services()
+    win._restore_phone_connection()
+    assert not attempts and not win._phone_reconnect.isActive()
 
 
 def test_text_mode_types_commands(win):
     got: list[str] = []
     win.command_submitted.connect(got.append)
-    click(win.voice, 560, 160)                     # Text mode pill
+    r = win.voice._pills()['text']
+    click(win.voice, r.center().x(), r.center().y())
     assert win.voice.mode == "text" and win.input.isVisibleTo(win)
     win.input.setText("open notepad")
     QTest.keyClick(win.input, Qt.Key.Key_Return)
     assert got == ["open notepad"] and win.input.text() == ""
-    click(win.voice, 280, 160)                     # back to Voice mode
-    assert win.voice.mode == "voice" and not win.input.isVisibleTo(win)
+    r = win.voice._pills()['voice']
+    click(win.voice, r.center().x(), r.center().y())
+    assert win.voice.mode == "voice" and win.input.isVisibleTo(win)
+
+
+def test_composer_send_and_mic_buttons_work_on_home_and_chat(win):
+    sent, mics = [], []
+    win.command_submitted.connect(sent.append)
+    win.mic_button_clicked.connect(lambda: mics.append(True))
+    for page in ('Home', 'Chat'):
+        win.show_page(page)
+        assert win.input.isVisibleTo(win)
+        win.input.setText('hello from ' + page)
+        win.composer.send.click()
+        assert sent[-1] == 'hello from ' + page
+        win.composer.mic.click()
+    assert len(mics) == 2
+    win.show_page('Settings')
+    assert not win.composer.isVisibleTo(win)
+
+
+def test_home_conversation_shows_wrapped_messages_and_phone_status(win):
+    message = 'A detailed response with multiple words. ' * 25
+    win.add_message('assistant', message)
+    assert message.strip() in win.recent.view.toPlainText()
+    assert win.recent.view.horizontalScrollBar().maximum() == 0
+    win._phone_update('connected', False)
+    assert win.phone_card.status == 'Live voice call'
+    win._phone_update('ended', False)
+    assert win.phone_card.status == 'Call ended'
+
+
+def test_pet_opening_registers_to_the_actual_eye_size_and_location(win):
+    from PySide6.QtCore import QPointF
+
+    from spidy.ui.morph import HudMorph
+    win.move(80, 40)
+    morph = HudMorph(win, lambda: None)
+    target, radius = morph._eye_target()
+    position = type(win)._session_pos or QPointF(win.pos())
+    assert radius == pytest.approx(win.hero.SPHERE_R*win.hero.k)
+    assert target.x() == pytest.approx(position.x()+win.hero.x()+win.hero.rect().center().x())
+    assert target.y() == pytest.approx(position.y()+win.hero.y()+win.hero.rect().center().y())
+    morph._view.close()
+    morph._view.deleteLater()
 
 
 def test_state_updates_voice_hero_and_status(win):
@@ -354,17 +466,20 @@ def test_voice_screen_follows_spidys_state(win):
     assert win.pages["Memory"].history.count() == 1
 
 
-def test_face_is_the_rotating_dot_sphere_inside_hud_rings(win):
+def test_particle_mask_uses_reference_structure_in_red_with_expressive_eyes(win):
     win.show()
+    win.hero.set_animating(False)
     win.set_state("listening")
     first = win.hero.grab().toImage()
-    win.hero._phase += 1.5                                  # the sphere turns
-    second = win.hero.grab().toImage()
-    assert first != second
-    cyan = sum(1 for x in range(0, first.width(), 8) for y in range(0, first.height(), 8)
-               if first.pixelColor(x, y).blue() > 110 and first.pixelColor(x, y).red() < 140)
-    assert cyan > 40                                        # real light in the sphere and its rings
-    win.set_state("error")                                  # errors turn the rings amber
-    amber = win.hero.grab().toImage()
-    assert any(amber.pixelColor(x, y).red() > 200 and amber.pixelColor(x, y).green() > 130 and amber.pixelColor(x, y).blue() < 110
-               for x in range(0, amber.width(), 4) for y in range(0, amber.height(), 4))
+    colors = [first.pixelColor(x, y) for x in range(0, first.width(), 4)
+              for y in range(0, first.height(), 4)]
+    assert any(c.red() > 150 and c.red() > 2 * c.blue() for c in colors)
+    assert not any(c.green() > 150 and c.blue() > 150 and c.red() < c.green() * .6 for c in colors)
+    assert any(c.red() > 180 and c.blue() > 120 and c.green() > 100 for c in colors)
+    win.set_state("thinking")
+    thinking = win.hero.grab().toImage()
+    assert thinking != first
+    win.set_state("speaking")
+    win.hero.set_voice_level(1.0)
+    win.hero._tick()
+    assert win.hero.grab().toImage() != thinking

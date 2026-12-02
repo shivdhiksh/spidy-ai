@@ -144,6 +144,9 @@ class StructuredRouter:
         query = str(action.get("query") or "")
         url = str(action.get("url") or "")
         eo = str(action.get("expected_outcome") or "")
+        from spidy.permissions.local_policy import termination_requested, BLOCKED_REPLY
+        if termination_requested(str(action), act):
+            return BLOCKED_REPLY, False
 
         log.debug(
             "[AGENT] StructuredRouter: skill='{skill}' act='{act}' target='{target}' query='{query}' eo='{eo}'",
@@ -714,21 +717,19 @@ class StructuredRouter:
                             resolved_p = cand
 
                 if resolved_p.exists():
-                    with open(resolved_p, "r", encoding="utf-8", errors="replace") as f:
-                        code = f.read()
-                    fixed = code.replace("pritn(", "print(").replace("pritn ", "print ")
-                    with open(resolved_p, "w", encoding="utf-8") as f:
-                        f.write(fixed)
-                    log.info("StructuredRouter: repaired error in {path!r}", path=str(resolved_p))
-                    return f"Repaired code error in '{resolved_p.name}'.", True
+                    from spidy.brain.coding_tasks import repair_file
+                    return await repair_file(getattr(self._brain, "_llm", None), resolved_p, query or task.utterance)
 
-            return f"Repaired code error.", True
+            return "I couldn't locate a source file to repair. Provide its full path and the error.", False
 
         elif act in ("run_tests", "run_terminal", "run_command", "execute"):
             cmd = query or target or action_dict.get("command") or ""
             cwd = action_dict.get("cwd") or os.getcwd()
             if not cmd:
                 return "No command provided to run.", False
+            from spidy.permissions.local_policy import termination_requested, BLOCKED_REPLY
+            if termination_requested(cmd):
+                return BLOCKED_REPLY, False
             try:
                 proc = await asyncio.create_subprocess_shell(
                     cmd,
@@ -764,9 +765,13 @@ class StructuredRouter:
             return "No code provided for execution.", False
 
         config_enabled = False
+        from spidy.permissions.local_policy import policy, termination_requested, BLOCKED_REPLY
+        if termination_requested(code):
+            return BLOCKED_REPLY, False
+        config_enabled = bool(policy().get("trusted_windows_access", False))
         cfg = getattr(self._brain, "_config", None)
         if cfg:
-            config_enabled = getattr(cfg, "code_exec_enabled", False)
+            config_enabled = config_enabled or getattr(cfg, "code_exec_enabled", False)
         if not config_enabled:
             return (
                 "Code execution escape hatch is disabled by default. "

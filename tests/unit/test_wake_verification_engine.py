@@ -79,6 +79,14 @@ def test_verified_wake_publishes_event():
     assert eng._wake_detected.is_set()
 
 
+def test_actual_logged_spady_transcript_is_accepted_without_repeating_wake():
+    eng, rec, published, done = _engine('Hey Spady!')
+    _feed(eng, n=1)
+    assert done.wait(2)
+    assert rec.calls == 1
+    assert any(isinstance(e, WakeWordDetectedEvent) for e in published)
+
+
 def test_rejected_wake_publishes_nothing():
     eng, rec, published, done = _engine("Hey buddy.")
     _feed(eng, n=1)

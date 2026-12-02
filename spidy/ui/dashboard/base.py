@@ -1,4 +1,4 @@
-"""Shared base widget: everything is designed in reference pixels (1536 x 1024) and scaled."""
+"""Shared base widget: everything is designed in reference pixels (1536 x 960) and scaled."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QWidget
 
 from spidy.ui.dashboard import palette as pal
 
-REF_W, REF_H = 1536.0, 1024.0
+REF_W, REF_H = 1536.0, 960.0
 
 
 def text(p: QPainter, rect: QRectF, s: str, font: QFont, color: QColor,

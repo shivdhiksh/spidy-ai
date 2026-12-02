@@ -85,12 +85,18 @@ class SpidyApp:
         loop: asyncio.AbstractEventLoop | None = None,
         start_hidden: bool = False,
         on_quit: Callable[[], None] | None = None,
+        phone_audio_handler: Callable[[bytes, str], dict] | None = None,
+        phone_message_handler=None,
+        phone_greeting_handler=None,
     ) -> None:
         self._bus = bus
         self._config = config
         self._loop = loop
         self._start_hidden = start_hidden
         self._on_quit = on_quit
+        self._phone_audio_handler = phone_audio_handler
+        self._phone_message_handler = phone_message_handler
+        self._phone_greeting_handler = phone_greeting_handler
 
         self._qt_app: QApplication | None = None
         self._overlay: OverlayWindow | None = None
@@ -175,6 +181,9 @@ class SpidyApp:
                     animate=cfg.animate,
                     weather=(cfg.weather_enabled, cfg.weather_latitude, cfg.weather_longitude),
                     city=cfg.weather_city,
+                    phone_audio_handler=self._phone_audio_handler,
+                    phone_message_handler=self._phone_message_handler,
+                    phone_greeting_handler=self._phone_greeting_handler,
                 )
             except Exception as exc:  # noqa: BLE001 — never lose the UI over the new screen
                 log.warning("Dashboard UI failed to start ({exc}); using the classic HUD.", exc=exc)
@@ -192,6 +201,8 @@ class SpidyApp:
 
         # Signal bridge
         self._bridge = UISignalBridge()
+        if hasattr(self._overlay, 'request_phone_call'):
+            self._bridge.phone_call_requested.connect(self._overlay.request_phone_call)
         self._bridge.quit_app_requested.connect(QApplication.instance().quit)
         self._bridge.state_change_requested.connect(self._overlay.set_state)
         self._bridge.message_received.connect(self._overlay.add_message)

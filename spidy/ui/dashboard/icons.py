@@ -14,6 +14,7 @@ from PySide6.QtSvg import QSvgRenderer
 _STROKE = 1.7
 
 _ICONS: dict[str, str] = {
+    "phone": '<path d="M7 3H4a1 1 0 0 0-1 1c0 9.4 7.6 17 17 17a1 1 0 0 0 1-1v-3l-5-2-2 2a14 14 0 0 1-7-7l2-2z"/>',
     "home": '<path d="M3 11.5 12 3.5l9 8"/><path d="M5.5 10v10h4.5v-6h4v6h4.5V10"/>',
     "chat": '<rect x="3" y="4" width="18" height="13" rx="2.5"/><path d="M8 17v4l4-4"/>',
     "mic": '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/>',

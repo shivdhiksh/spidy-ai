@@ -45,6 +45,13 @@ def test_search_opens_google_results(env):
     assert env["opened"] == ["https://www.google.com/search?q=best+biryani+in+Hyderabad"]
 
 
+def test_whatsapp_desktop_is_left_to_app_skill_and_web_remains_explicit(env):
+    assert run('open whatsapp') is None
+    assert env['opened'] == []
+    assert run('open whatsapp web').reply == 'Opened WhatsApp Web.'
+    assert env['opened'] == ['https://web.whatsapp.com']
+
+
 def test_youtube_searches_and_apps_are_left_to_the_existing_skills(env):
     for text in ("play relaxing music on youtube", "open vs code", "open notepad", "what can you do for me"):
         assert run(text) is None, text
@@ -178,4 +185,5 @@ def test_brain_writes_the_program_to_a_file(monkeypatch, tmp_path):
     reply = asyncio.run(go())
     f = tmp_path / "Spidy Code" / "prints_hello_world.py"
     assert f.read_text() == "print('Hello World')\n"
-    assert reply == "Done! I wrote prints_hello_world.py in your Documents, in the Spidy Code folder, and opened it in VS Code."
+    assert str(f.resolve()) in reply
+    assert "opened it in VS Code" in reply

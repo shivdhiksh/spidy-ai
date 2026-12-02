@@ -153,6 +153,7 @@ class Brain:
         self._agent: "AutonomousAgent | None" = None
 
         self._running = False
+        self._phone_actions = None
 
     # ── Lifecycle ──────────────────────────────────────────────────────────
 
@@ -184,6 +185,8 @@ class Brain:
             return
 
         self._running = False
+        if self._phone_actions is not None:
+            await self._phone_actions.stop()
         self._bus.unsubscribe("voice.user_spoke", self._on_user_spoke)
         await self._conversation.end_session()
         log.info("Brain stopped.")
@@ -248,6 +251,31 @@ class Brain:
         ))
 
         _pipeline_start = time.monotonic()
+
+        from spidy.permissions.local_policy import termination_requested, BLOCKED_REPLY
+        if termination_requested(utterance):
+            await self._bus.publish(BrainResponseReadyEvent(session_id=sid, response_text=BLOCKED_REPLY, decision_mode="owner_policy"))
+            return BLOCKED_REPLY
+        if self._phone_actions is not None:
+            phone_reply = await self._phone_actions.handle(utterance, sid)
+            if phone_reply is not None:
+                self._conversation.add_turn(TurnRole.USER, utterance)
+                self._conversation.add_turn(TurnRole.ASSISTANT, phone_reply)
+                await self._bus.publish(BrainResponseReadyEvent(session_id=sid, response_text=phone_reply, decision_mode="phone_action"))
+                return phone_reply
+        from spidy.brain.coding_tasks import decode_request, is_repair_request, source_path, repair_file
+        coding_reply = decode_request(utterance)
+        if coding_reply is None and is_repair_request(utterance):
+            path = source_path(utterance)
+            if path is None:
+                coding_reply = "Give me the full source-file path and describe the bug or paste its error. I'll edit the file, keep a backup, and check the change."
+            else:
+                coding_reply, _ = await repair_file(self._llm, path, utterance)
+        if coding_reply is not None:
+            self._conversation.add_turn(TurnRole.USER, utterance)
+            self._conversation.add_turn(TurnRole.ASSISTANT, coding_reply)
+            await self._bus.publish(BrainResponseReadyEvent(session_id=sid, response_text=coding_reply, decision_mode="coding"))
+            return coding_reply
 
         # ── Step -1: commands addressed to Spidy itself ("close yourself") ──
         from spidy.brain.self_commands import QUIT_FAREWELL, is_quit_request
@@ -545,7 +573,7 @@ class Brain:
     def _quick_actions(self):
         if getattr(self, "_quick", None) is None:
             from spidy.brain.quick_actions import QuickActions
-            self._quick = QuickActions(announce=self._announce)
+            self._quick = QuickActions(announce=self._announce, memory=self._memory)
         return self._quick
 
     async def _write_code_file(self, language: str, description: str) -> str | None:
@@ -581,8 +609,10 @@ class Brain:
     async def _announce(self, text: str) -> None:
         """Say something on Spidy's own initiative (a timer going off)."""
         from spidy.brain.events import BrainResponseReadyEvent
+        from spidy.desktop.phone_actions import in_background_work
         await self._bus.publish(BrainResponseReadyEvent(
-            session_id=self._conversation.session_id, response_text=text, decision_mode="reminder",
+            session_id="background:updates" if in_background_work() else self._conversation.session_id,
+            response_text=text, decision_mode="reminder",
         ))
 
     async def run_goal(self, goal: str, session_id: str | None = None) -> str:
@@ -605,6 +635,20 @@ class Brain:
         str
             Natural language response describing what was accomplished.
         """
+        from spidy.permissions.local_policy import termination_requested
+        if termination_requested(goal):
+            return await self.process(goal, session_id=session_id)
+        if self._phone_actions is not None:
+            phone_reply = await self._phone_actions.handle(goal, session_id or self._conversation.session_id)
+            if phone_reply is not None:
+                sid = session_id or self._conversation.session_id
+                self._conversation.add_turn(TurnRole.USER, goal)
+                self._conversation.add_turn(TurnRole.ASSISTANT, phone_reply)
+                await self._bus.publish(BrainResponseReadyEvent(session_id=sid, response_text=phone_reply, decision_mode="phone_action"))
+                return phone_reply
+        from spidy.brain.coding_tasks import is_repair_request, decode_request
+        if termination_requested(goal) or is_repair_request(goal) or decode_request(goal) is not None:
+            return await self.process(goal, session_id=session_id)
         quick = await self._quick_actions().try_handle(goal)
         if quick is not None and quick.reply:
             sid = session_id or self._conversation.session_id
@@ -649,9 +693,10 @@ class Brain:
         bool
             True if a goal was cancelled, False if none was running.
         """
+        background_cancelled = await self._phone_actions.cancel_work() if self._phone_actions is not None else False
         if self._agent is not None:
-            return await self._agent.cancel_current_goal()
-        return False
+            return await self._agent.cancel_current_goal() or background_cancelled
+        return background_cancelled
 
     def has_waiting_goal(self) -> bool:
         """True if an autonomous goal is waiting for user input."""

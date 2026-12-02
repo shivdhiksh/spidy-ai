@@ -31,7 +31,7 @@ from spidy.logging.logger import get_logger
 log = get_logger(__name__)
 
 # "spidy", "spidey", "spiddy", "spidi", "spydy" — but not "speedy" or "siri".
-_NAME_RE = re.compile(r"sp[iy]d{1,2}(?:y|ey|ie|i)")
+_NAME_RE = re.compile(r"sp[iya]d{1,2}(?:y|ey|ie|i)")
 
 
 def contains_wake_name(text: str) -> bool:
@@ -40,7 +40,7 @@ def contains_wake_name(text: str) -> bool:
     return bool(_NAME_RE.search(letters))
 
 
-_NAME_WORD = re.compile(r"sp[iy]d{1,2}(?:y|ey|ie|i)s?")
+_NAME_WORD = re.compile(r"sp[iya]d{1,2}(?:y|ey|ie|i)s?")
 _CALL_WORDS = {"hey", "hi", "hello", "ok", "okay", "yo", "oi", "up", "hay", "a"}   # "wake up spidy", "a spidy"
 
 
@@ -78,7 +78,7 @@ class WakeVerifier:
         transcribe: Callable[[np.ndarray], str],
         sample_rate: int = 16000,
         window_seconds: float = 2.0,
-        trailing_seconds: float = 0.4,
+        trailing_seconds: float = 0.22,
     ) -> None:
         self._trailing = trailing_seconds
         self._transcribe = transcribe

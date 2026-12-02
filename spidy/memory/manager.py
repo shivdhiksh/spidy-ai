@@ -186,7 +186,19 @@ class MemoryManager(MemoryInterface):
         )
 
     async def close(self) -> None:
-        """Graceful shutdown. Currently a no-op (SQLite connections are per-operation)."""
+        """Close SQLite and vector-store clients cleanly."""
+        if self._episodic is not None:
+            await self._episodic.close()
+        if self._semantic is not None:
+            client = getattr(self._semantic, "_client", None)
+            if client is not None:
+                try:
+                    client.close()
+                except Exception as exc:  # noqa: BLE001
+                    log.debug("Memory vector client close failed: {error}", error=exc)
+                self._semantic._client = None
+                self._semantic._collection = None
+                self._semantic._encoder = None
         log.debug("MemoryManager: shutdown.")
 
     # ── MemoryInterface Implementation ─────────────────────────────────────
@@ -304,6 +316,24 @@ class MemoryManager(MemoryInterface):
                     if entry.id not in results:
                         results[entry.id] = MemorySearchResult(entry=entry, score=0.8)
                 if episodic_entries:
+                    sources.append("episodic")
+
+            # Persistent recall should cross sessions without delaying every
+            # question on a cold embedding-model download or initialization.
+            # Semantic embeddings load the local model on demand; keeping
+            # episodic recall fast avoids making each new conversation wait.
+
+            if not results and self._episodic is not None and query.strip():
+                words = [word.strip(".,?!:;\"'()[]{}") for word in query.split()]
+                stop_words = {"what", "when", "where", "which", "about", "have", "does", "from", "that", "this", "with", "your", "spidy", "remember"}
+                keywords = [word for word in words if len(word) >= 4 and word.lower() not in stop_words]
+                for keyword in keywords[-8:]:
+                    entries = await self._episodic.search(keyword, limit=limit)
+                    for entry in entries:
+                        results.setdefault(entry.id, MemorySearchResult(entry=entry, score=0.55))
+                    if len(results) >= limit:
+                        break
+                if results:
                     sources.append("episodic")
 
             # Sort by timestamp (most recent first), truncate
