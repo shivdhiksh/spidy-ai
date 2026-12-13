@@ -588,6 +588,10 @@ class ContinuousVoiceController:
         it through StreamingTTSWrapper instead of the plain VoiceEngine.speak().
         Both handlers receive the event; StreamingTTS takes priority for M14.
         """
+        if str(getattr(event, "session_id", "")).startswith(("phone:", "background:")):
+            # The phone bridge returns synthesized audio over Tailscale itself.
+            # Do not also play the same response through the laptop speakers.
+            return
         response_text: str = getattr(event, "response_text", "") or getattr(event, "text", "")
         if not response_text.strip():
             if hasattr(self._engine, "return_to_sleeping"):

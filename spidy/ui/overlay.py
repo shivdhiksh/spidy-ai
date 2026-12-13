@@ -66,6 +66,7 @@ class UISignalBridge(QWidget):
     confirmation_hide        = Signal()
 
     quit_app_requested       = Signal()
+    phone_call_requested     = Signal(str, object)  # announcement, thread-safe result callback
 
     show_hud_requested       = Signal()
     hide_hud_requested       = Signal()

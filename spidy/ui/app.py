@@ -85,12 +85,18 @@ class SpidyApp:
         loop: asyncio.AbstractEventLoop | None = None,
         start_hidden: bool = False,
         on_quit: Callable[[], None] | None = None,
+        phone_audio_handler: Callable[[bytes, str], dict] | None = None,
+        phone_message_handler=None,
+        phone_greeting_handler=None,
     ) -> None:
         self._bus = bus
         self._config = config
         self._loop = loop
         self._start_hidden = start_hidden
         self._on_quit = on_quit
+        self._phone_audio_handler = phone_audio_handler
+        self._phone_message_handler = phone_message_handler
+        self._phone_greeting_handler = phone_greeting_handler
 
         self._qt_app: QApplication | None = None
         self._overlay: OverlayWindow | None = None
@@ -175,6 +181,9 @@ class SpidyApp:
                     animate=cfg.animate,
                     weather=(cfg.weather_enabled, cfg.weather_latitude, cfg.weather_longitude),
                     city=cfg.weather_city,
+                    phone_audio_handler=self._phone_audio_handler,
+                    phone_message_handler=self._phone_message_handler,
+                    phone_greeting_handler=self._phone_greeting_handler,
                 )
             except Exception as exc:  # noqa: BLE001 — never lose the UI over the new screen
                 log.warning("Dashboard UI failed to start ({exc}); using the classic HUD.", exc=exc)
@@ -192,6 +201,8 @@ class SpidyApp:
 
         # Signal bridge
         self._bridge = UISignalBridge()
+        if hasattr(self._overlay, 'request_phone_call'):
+            self._bridge.phone_call_requested.connect(self._overlay.request_phone_call)
         self._bridge.quit_app_requested.connect(QApplication.instance().quit)
         self._bridge.state_change_requested.connect(self._overlay.set_state)
         self._bridge.message_received.connect(self._overlay.add_message)
@@ -212,7 +223,11 @@ class SpidyApp:
         self._bridge.show_hud_requested.connect(self._overlay.show_hud)
         self._bridge.hide_hud_requested.connect(self._overlay.hide_hud)
         self._bridge.toggle_hud_requested.connect(self._overlay.toggle_hud)
-        self._bridge.restore_hud_requested.connect(self._overlay.restore_hud)
+        # Restore goes through the pet -> dots -> HUD morph (a QObject on the Qt thread, so the
+        # wake word's cross-thread signal is queued here safely).
+        from spidy.ui.morph import HudMorph
+        self._morph = HudMorph(self._overlay, lambda: getattr(self, "_pet", None))
+        self._bridge.restore_hud_requested.connect(self._morph.restore)
         self._bridge.minimize_hud_requested.connect(self._overlay.minimize_hud)
         self._bridge.foreground_hud_requested.connect(self._overlay._ensure_foreground)
 
@@ -261,6 +276,9 @@ class SpidyApp:
         b = self._bus
         bridge = self._bridge
 
+        import time as _t
+        self._ui_born = _t.monotonic()
+        b.subscribe("system.started", self._handle_core_started)
         b.subscribe("ui.show", self._handle_show)
         b.subscribe("ui.hide", self._handle_hide)
         b.subscribe("ui.restore", self._handle_restore)
@@ -299,6 +317,15 @@ class SpidyApp:
         log.debug("UI EventBus subscriptions registered.")
 
     # ── EventBus handlers (async — called from asyncio loop) ─────────────
+
+    async def _handle_core_started(self, event) -> None:
+        """Voice is up: say any pet greeting that came before it was ready."""
+        self._voice_ready = True
+        text, self._pending_greet = getattr(self, "_pending_greet", None), None
+        if text:
+            from spidy.brain.events import BrainResponseReadyEvent
+            await self._bus.publish(BrainResponseReadyEvent(session_id="pet", response_text=text,
+                                                            decision_mode="greeting"))
 
     async def _handle_show(self, event: UIShowEvent) -> None:
         log.info("[HUD LIFECYCLE] show_hud requested via EventBus ui.show")
@@ -482,8 +509,29 @@ class SpidyApp:
             self._pet = DesktopPet(ui_visible=hud_on_screen)
             self._pet.clicked.connect(self._on_show_requested)
             self._pet.greet.connect(self._pet_greets)
+            self._pet.command.connect(self._on_command_submitted)
             if self._tray is not None and hasattr(self._tray, "show_pet_requested"):
                 self._tray.show_pet_requested.connect(lambda: self._pet.set_enabled(True))
+            try:                                             # greetings ready to speak at once (cached audio)
+                from spidy.ui.quick_voice import QuickGreeter
+                tts = getattr(getattr(self._config, "voice", None), "tts", None)
+                vname = getattr(tts, "voice", "en_US-lessac-high")
+                self._greeter = QuickGreeter(vname if isinstance(vname, str) else "en_US-lessac-high",
+                                             float(getattr(tts, "speed", 1.0) or 1.0) if tts is not None else 1.0,
+                                             float(getattr(tts, "volume", 1.0) or 1.0) if tts is not None else 1.0)
+                self._greeter.prepare([self._pet.wake_greeting, self._pet.greeting])
+            except Exception as exc:  # noqa: BLE001
+                self._greeter = None
+                log.debug("[PET] quick greeter off: {exc}", exc=exc)
+            self._webs = None
+            try:
+                from spidy.ui.web_cover import LongAwayWatcher
+                self._webs = LongAwayWatcher(self._pet)      # start-up / an hour away: cobwebs + hammock nap
+                if not hud_on_screen():
+                    self._webs.trigger()                     # he appears already asleep in the hammock
+                self._webs.start(boot=False)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("[PET] cobweb watcher not started: {exc}", exc=exc)
             self._pet.start()
             log.info("[PET] desktop Spidey ready.")
         except Exception as exc:  # noqa: BLE001 -- the pet is a toy; never let it stop Spidy
@@ -491,6 +539,17 @@ class SpidyApp:
 
     def _pet_greets(self, text: str) -> None:
         """The pet woke up and waves: Spidy says it out loud (same path as her timer announcements)."""
+        g = getattr(self, "_greeter", None)
+        if g is not None and g.say(text):                    # cached audio: spoken this instant
+            log.info("[PET] greeting spoken: {t}", t=text)
+            return
+        import time as _t
+        if not getattr(self, "_voice_ready", False) and _t.monotonic() - getattr(self, "_ui_born", 0.0) > 150:
+            self._voice_ready = True                       # safety net: never hold a greeting forever
+        if not getattr(self, "_voice_ready", False):      # UI starts before the voice: say it once it's up
+            self._pending_greet = text
+            log.info("[PET] greeting waits for the voice: {t}", t=text)
+            return
         try:
             from spidy.brain.events import BrainResponseReadyEvent
             self._publish_sync(BrainResponseReadyEvent(session_id="pet", response_text=text, decision_mode="greeting"))
@@ -498,7 +557,13 @@ class SpidyApp:
             log.debug("[PET] greeting not spoken: {exc}", exc=exc)
 
     def _on_show_requested(self) -> None:
-        self.show_hud()
+        morph = getattr(self, "_morph", None)
+        if morph is not None:
+            morph.restore()
+            if self._tray:
+                self._tray.set_overlay_visible(True)
+        else:
+            self.show_hud()
 
     def _on_hide_requested(self) -> None:
         self.hide_hud()

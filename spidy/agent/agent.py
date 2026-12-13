@@ -433,7 +433,12 @@ class AutonomousAgent:
         bool
             True if a goal was cancelled, False if no goal was active.
         """
-        if self._active_ctx is None and self._waiting_ctx is None:
+        remaining_goal = self._goal_manager.active_goal
+        if (
+            self._active_ctx is None
+            and self._waiting_ctx is None
+            and (remaining_goal is None or remaining_goal.is_terminal)
+        ):
             log.debug("[AGENT] AutonomousAgent: cancel requested but no active goal.")
             return False
 

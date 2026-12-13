@@ -1,0 +1,7 @@
+.gradle/
+build/
+local.properties
+*.apk
+qa/
+spidy-home.png
+spidy-ui.xml

@@ -130,6 +130,8 @@ class ProjectBuilder:
         else:
             plan = None
         if plan is None:
+            if project:
+                raise ValueError("The coding model did not return a usable project plan. No project was created; please retry with the requested pages and features.")
             plan = Plan(name=stem, files=[PlannedFile(f"{stem}{ext}", request)])
             folder = self._root
             await self._speak(f"On it! Opening VS Code, watch me write your {'website' if language == 'html' else language + ' code'}.")
@@ -155,6 +157,13 @@ class ProjectBuilder:
             await self._show(f"Writing {f.path} ({i} of {len(plan.files)})" if multi else f"Writing {p.name}")
             self._open(p, False)
             code = await self._write_live(request, plan, f, p, written, language, multi)
+            from spidy.brain.coding_tasks import validate_source
+            try:
+                await validate_source(p, code)
+            except (SyntaxError, ValueError) as error:
+                # Give the writer the precise check failure, then check the replacement.
+                code = await self._write_live(request + f"\nCorrect this validation failure in {f.path}: {error}", plan, f, p, written, language, multi)
+                await validate_source(p, code)
             written.append((f.path, code))
             if multi and i == len(plan.files) // 2 and len(plan.files) >= 4:
                 await self._speak("Halfway there!")
@@ -173,10 +182,10 @@ class ProjectBuilder:
         log.info("ProjectBuilder: wrote {n} file(s), {l} lines in {f}", n=len(written), l=lines, f=folder)
         if multi:
             run = f" To run it: {plan.run}" if plan.run else " The README explains how to run it."
-            return (f"Done! I built {plan.name.replace('_', ' ')} with {len(written)} files in your Documents, "
-                    f"Spidy Code folder, and it's open in VS Code.{run}")
+            return (f"Created {plan.name.replace('_', ' ')} with {len(written)} files at {folder.resolve()}. "
+                    f"Available syntax checks passed; it is open in VS Code. Application behavior still needs its project tests.{run}")
         where = "opened it in VS Code" + (" and your browser" if language == "html" else "")
-        return f"Done! I wrote {paths[0].name} in your Documents, in the Spidy Code folder, and {where}."
+        return f"Created {paths[0].resolve()}, checked its syntax where supported, and {where}."
 
     # ── steps ─────────────────────────────────────────────────────────────
     async def _plan(self, request: str, language: str) -> Plan | None:
@@ -249,10 +258,13 @@ class ProjectBuilder:
                         break
             except Exception as exc:  # noqa: BLE001
                 log.warning("ProjectBuilder: streaming failed ({e}); using one-shot completion.", e=exc)
+                got_any = False
         if not got_any:                                      # no streaming available: write it in one go
             resp = await self._complete(msgs, max_tokens=14000, timeout=360)
             strip.raw = resp.text if resp and resp.success else ""
         content = strip.content().rstrip() + "\n"
+        if not content.strip():
+            raise ValueError(f"The coding model returned no source for {path.name}.")
         path.write_text(content, encoding="utf-8")
         return content
 

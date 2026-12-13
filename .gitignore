@@ -56,3 +56,7 @@ assets/pet/_*.png
 
 # local Claude Code config (never publish: may contain keys)
 .claude/
+
+# Local cloud tooling and generated previews
+.wrangler/
+output/

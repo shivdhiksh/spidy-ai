@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "spidy-companion",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "ai": {"binding": "AI"},
+  "d1_databases": [{"binding": "DB", "database_name": "spidy-companion", "database_id": "e1fda04d-7a27-4e3c-8fea-0c2f5179de1d"}],
+  "triggers": {"crons": ["* * * * *"]},
+  "vars": {"CHAT_MODEL": "@cf/google/gemma-4-26b-a4b-it"},
+  "observability": {"enabled": false}
+}

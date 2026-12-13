@@ -1,0 +1,12 @@
+plugins { id 'com.android.application' version '8.4.2' }
+android {
+    namespace 'local.spidy.companion'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'local.spidy.companion'
+        minSdk 26
+        targetSdk 34
+        versionCode 8
+        versionName '0.8'
+    }
+}

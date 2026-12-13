@@ -11,20 +11,45 @@ from __future__ import annotations
 
 import html
 import platform
+import re
+import threading
 
-from PySide6.QtCore import QEasingCurve, QEvent, QPointF, QPropertyAnimation, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import (
+    QEasingCurve,
+    QEvent,
+    QPointF,
+    QPropertyAnimation,
+    QRectF,
+    Qt,
+    QTimer,
+    Signal,
+)
 from PySide6.QtGui import QBrush, QColor, QGuiApplication, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QTextBrowser, QWidget
+from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox, QTextBrowser, QWidget
 
 from spidy.logging.logger import get_logger
-from spidy.ui.dashboard import art, palette as pal
+from spidy.ui.dashboard import art
+from spidy.ui.dashboard import palette as pal
 from spidy.ui.dashboard.base import REF_H, REF_W, RefWidget, text
-from spidy.ui.dashboard.icons import draw_icon
-from spidy.ui.dashboard.panels import (
-    CENTER, LIGHT, MEDIUM, NAV_ITEMS, CommandInput, DockRow, HeaderBar, HeroHead, NavRail, QuickRow,
-    RecentCard, StatsRow, SuggestionList, VoiceControls, WindowButtons, caps,
+from spidy.ui.dashboard.companion import (
+    CompanionHeader,
+    CompanionRail,
+    CompanionShortcuts,
+    CompanionVoice,
+    Composer,
+    ConversationPanel,
+    PhoneCard,
+    SystemBar,
+    WorkspaceSuggestions,
 )
-from spidy.ui.dashboard.pages import PAGES, MemoryPage, SettingsPage, VoicePage
+from spidy.ui.dashboard.pages import PAGES
+from spidy.ui.dashboard.panels import (
+    CENTER,
+    LIGHT,
+    HeroHead,
+    WindowButtons,
+    caps,
+)
 from spidy.ui.dashboard.stats import StatsWorker
 from spidy.ui.widgets.hud_confirmation import HUDConfirmation
 
@@ -32,12 +57,12 @@ log = get_logger(__name__)
 
 # Reference-pixel position (x, y) of each panel; sizes come from the widgets themselves.
 LAYOUT = {
-    "rail": (40, 60), "header": (320, 56), "hero": (300, 150), "voice": (300, 560), "dock": (300, 764),
-    "sugg": (1180, 170), "quick": (1180, 520), "recent": (1180, 690), "stats": (300, 840), "buttons": (1432, 34),
-    "caption": (300, 504),
+    "rail": (12, 16), "header": (260, 26), "hero": (246, 170), "voice": (256, 610),
+    "dock": (286, 825), "sugg": (1140, 650), "recent": (1140, 160),
+    "phone_card": (1140, 532), "composer": (286, 752),
+    "stats": (260, 890), "buttons": (1446, 8), "caption": (246, 562),
 }
-INPUT_RECT = (430.0, 566.0, 580.0, 44.0)
-PAGE_RECT = (300.0, 170.0, 1190.0, 650.0)
+PAGE_RECT = (260.0, 156.0, 1190.0, 650.0)
 
 PAGE_BLURBS = {
     "Voice": "Microphone, wake-word sensitivity and voice settings.",
@@ -74,15 +99,15 @@ class ChatPage(QWidget):
         px = max(11, int(18 * k))
         self.view.setStyleSheet(
             f"QTextBrowser {{ background: transparent; color: #eceef4; font-family: 'Segoe UI'; font-size: {px}px;"
-            f" padding: 8px; selection-background-color: #9673ff; }}"
+            f" padding: 8px; selection-background-color: #b91c45; }}"
             f"QScrollBar:vertical {{ background: transparent; width: {max(6, int(8 * k))}px; }}"
             f"QScrollBar::handle:vertical {{ background: rgba(255,255,255,0.22); border-radius: 3px; min-height: 30px; }}"
             f"QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}")
-        self.view.setGeometry(int(30 * k), int(24 * k), int((PAGE_RECT[2] - 60) * k), int((PAGE_RECT[3] - 48) * k))
+        self.view.setGeometry(int(30 * k), int(70 * k), int((PAGE_RECT[2] - 60) * k), int((PAGE_RECT[3] - 100) * k))
 
     def add(self, role: str, msg: str) -> None:
         user = role.lower() in ("user", "you")
-        who, color = ("YOU", "#9aa0b0") if user else ("SPIDY", "#c8afff")
+        who, color = ("YOU", "#9aa0b0") if user else ("SPIDY", "#ff476a")
         self._blocks.append(
             f"<p style='margin:12px 0 2px 0'><span style='color:{color};font-weight:500;letter-spacing:3px;font-size:11px'>{who}</span></p>"
             f"<p style='margin:0 0 10px 0;color:#eceef4'>{html.escape(msg).replace(chr(10), '<br>')}</p>")
@@ -93,7 +118,8 @@ class ChatPage(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.scale(self.k, self.k)
-        art.draw_card(p, QRectF(1, 1, PAGE_RECT[2] - 2, PAGE_RECT[3] - 2), 28)
+        p.fillRect(QRectF(0, 0, PAGE_RECT[2], PAGE_RECT[3]), QColor('#100b0e'))
+        text(p, QRectF(34, 14, PAGE_RECT[2]-68, 42), 'Conversation', pal.font(26), pal.TEXT)
 
 
 class CaptionBar(RefWidget):
@@ -193,11 +219,13 @@ class DashboardWindow(QWidget):
     quit_requested = Signal()           # really quit Spidy (Settings > Quit); the X button only closes the window
     hud_minimized = Signal()
     hud_restored = Signal()
+    phone_status = Signal(str, bool)
     command_submitted = Signal(str)
 
     def __init__(self, theme=None, width: int = 0, height: int = 0, edge: str = "center",
                  always_on_top: bool = True, animate: bool = True,
-                 weather: tuple[bool, float, float] = (False, 0.0, 0.0), city: str = "") -> None:
+                 weather: tuple[bool, float, float] = (False, 0.0, 0.0), city: str = "",
+                 phone_audio_handler=None, phone_message_handler=None, phone_greeting_handler=None) -> None:
         super().__init__(None)
         self._animate = animate
         self._is_minimized_to_tray = False
@@ -219,7 +247,7 @@ class DashboardWindow(QWidget):
 
         screen = QGuiApplication.primaryScreen()
         avail = screen.availableGeometry() if screen else None
-        w = min(1500, int(avail.width() * 0.94)) if avail else 1440
+        w = min(1720, int(avail.width() * 0.97)) if avail else 1440
         h = int(w * REF_H / REF_W)
         if avail and h > avail.height() * 0.95:
             h = int(avail.height() * 0.95)
@@ -229,19 +257,46 @@ class DashboardWindow(QWidget):
         self.setFixedSize(self._w, self._h)
         self.k = self._w / REF_W
 
+        self._phone_pair = None
+        self._phone_busy = False
+        self._phone_starting = False
+        self._phone_url = ""
+        self._phone_hub = None
+        self._phone_audio_handler = phone_audio_handler
+        self._phone_message_handler = phone_message_handler
+        self._phone_greeting_handler = phone_greeting_handler
+        self._phone_quiet = False
+        self._automated_call = None
+        self._call_ring_callback = None
+        self._phone_stopping = False
+        # Tailscale may obtain its address after Spidy starts at Windows login.
+        # Keep recovering the saved connection even when the dashboard is hidden.
+        self._phone_reconnect = QTimer(self)
+        self._phone_reconnect.setInterval(10_000)
+        self._phone_reconnect.timeout.connect(self._restore_phone_connection)
+        self._phone_reconnect.start()
+        from spidy.desktop.phone_call import load_pairing_key
+        self._phone_pair = load_pairing_key() or None
+        if self._phone_pair:
+            QTimer.singleShot(1500, self._restore_phone_connection)
+        self.phone_status.connect(self._phone_update)
+        app = QApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self._stop_phone_services)
         self.hero = HeroHead(self)
-        self.header = HeaderBar(city or "", self)
+        self.header = CompanionHeader(city or "", self)
         self.status = self.header                      # status line lives in the header
-        self.rail = NavRail(self)
+        self.rail = CompanionRail(self)
         self.nav = self.rail
-        self.voice = VoiceControls(self)
-        self.dock = DockRow(self)
-        self.sugg = SuggestionList(self)
-        self.quick = QuickRow(self)
-        self.recent = RecentCard(self)
-        self.stats_row = StatsRow(self)
+        self.voice = CompanionVoice(self)
+        self.dock = CompanionShortcuts(self)
+        self.sugg = WorkspaceSuggestions(self)
+        self.recent = ConversationPanel(self)
+        self.phone_card = PhoneCard(self)
+        self.stats_row = SystemBar(self)
         self.buttons = WindowButtons(self)
-        self.input = CommandInput(self)
+        self.composer = Composer(self)
+        self.input = self.composer.edit
         self.caption = CaptionBar(self)
         self.chat = ChatPage(self)
         self.pages = {name: cls(self) for name, cls in PAGES.items()}     # every menu screen is real
@@ -252,7 +307,7 @@ class DashboardWindow(QWidget):
             page.toast.connect(lambda t: self.show_notification("", t))
         self.confirm = ConfirmOverlay(self)
         self._confirmation_card = HUDConfirmation(self)
-        self._home = [self.hero, self.voice, self.dock, self.sugg, self.quick, self.recent]
+        self._home = [self.hero, self.voice, self.dock, self.sugg, self.recent, self.phone_card]
         self._layout()
 
         self.rail.navigate.connect(self.show_page)
@@ -261,11 +316,12 @@ class DashboardWindow(QWidget):
         settings.quit_requested.connect(self.quit_requested)
         settings.set_always_on_top(always_on_top)
         self.voice.mic_clicked.connect(self.mic_button_clicked)
+        self.composer.mic_clicked.connect(self.mic_button_clicked)
+        self.phone_card.call.connect(lambda: self._call_phone())
         self.voice.mode_changed.connect(self._on_mode)
         self.dock.command.connect(self._on_dock)
         self.sugg.command.connect(self._on_dock)
         self.input.submitted.connect(self.command_submitted)
-        self.quick.command.connect(self._on_quick)
         self.confirm.confirmed.connect(self.command_submitted)
         self.buttons.minimize.connect(self.minimize_to_taskbar)
         self.buttons.close.connect(self._on_close)
@@ -285,15 +341,13 @@ class DashboardWindow(QWidget):
     def _layout(self) -> None:
         k = self.k
         items = {"rail": self.rail, "header": self.header, "hero": self.hero, "voice": self.voice,
-                 "dock": self.dock, "sugg": self.sugg, "quick": self.quick, "recent": self.recent,
+                 "dock": self.dock, "sugg": self.sugg, "recent": self.recent,
+                 "phone_card": self.phone_card, "composer": self.composer,
                  "stats": self.stats_row, "buttons": self.buttons, "caption": self.caption}
         for key, widget in items.items():
             x, y = LAYOUT[key]
             widget.set_k(k)
             widget.setGeometry(round(x * k), round(y * k), round(widget.ref_w * k) + 1, round(widget.ref_h * k) + 1)
-        ix, iy, iw, ih = INPUT_RECT
-        self.input.setGeometry(round(ix * k), round(iy * k), round(iw * k), round(ih * k))
-        self.input.apply_scale(k)
         x, y, w, h = PAGE_RECT
         for page in (self.chat, *self.pages.values()):
             page.setGeometry(round(x * k), round(y * k), round(w * k), round(h * k))
@@ -316,7 +370,7 @@ class DashboardWindow(QWidget):
     def paintEvent(self, _e) -> None:
         dpr = self.devicePixelRatioF()
         if self._bg is None or self._bg.devicePixelRatio() != dpr:
-            self._bg = art.make_background(self._w, self._h, dpr, self.k)
+            self._bg = art.make_background(self._w, self._h, dpr, self.k, home=self._page == 'Home')
         p = QPainter(self)
         p.drawPixmap(0, 0, self._bg)
 
@@ -340,12 +394,14 @@ class DashboardWindow(QWidget):
 
     def _on_mode(self, mode: str) -> None:
         on = mode == "text"
-        self.input.setVisible(on)
         if on:
             self.input.setFocus()
         self.voice.update()
 
     def _on_dock(self, cmd: str) -> None:
+        if cmd == "__call_phone__":
+            self._call_phone()
+            return
         if cmd.startswith("__page__:"):
             name = cmd.split(":", 1)[1]
             self.show_page(name)
@@ -353,6 +409,169 @@ class DashboardWindow(QWidget):
             self.rail.update()
         else:
             self.command_submitted.emit(cmd)
+
+    def _restore_phone_connection(self):
+        if self._phone_stopping or not self._phone_pair or self._phone_starting or self._phone_busy:
+            return
+        if self._phone_hub is not None and self._phone_hub.running:
+            return
+        self._call_phone(True)
+
+    def request_phone_call(self, announcement, callback):
+        """Automation uses saved pairing only; never open a pairing dialog in an empty house."""
+        if not self._phone_pair:
+            callback(False, 'Pair SPIDY Phone from the dashboard first.')
+            return
+        if self._phone_busy or self._automated_call is not None or self._call_ring_callback is not None:
+            callback(False, 'A phone call is already being prepared or is in progress.')
+            return
+        self._automated_call = (announcement, callback)
+        if self._phone_url and self._phone_hub is not None and self._phone_hub.running:
+            self._start_automated_call()
+        elif not self._phone_starting:
+            self._call_phone(True)
+
+    def _start_automated_call(self):
+        announcement, callback = self._automated_call
+        self._automated_call = None
+        self._call_ring_callback = callback
+        self._call_phone(announcement=announcement)
+
+    def _call_phone(self, prepare_only=False, announcement=""):
+        from spidy.desktop.phone_call import PhoneHub, get_tailscale_ipv4, save_pairing_key
+
+        if self._phone_busy:
+            self.show_notification("Phone", "Call already in progress.")
+            return
+        if self._phone_url and (self._phone_hub is None or not self._phone_hub.running):
+            self._phone_url = ""
+        if not self._phone_url:
+            if self._phone_starting:
+                self.show_notification("Phone", "Starting the private connection…")
+                return
+            self._phone_starting = True
+            self._phone_quiet = prepare_only
+            if not prepare_only:
+                self.show_notification("Phone", "Starting the private Tailscale connection…")
+
+            def prepare_tailscale():
+                hub = None
+                try:
+                    hub = PhoneHub(get_tailscale_ipv4(), self._phone_audio_handler, self._phone_message_handler, self._phone_greeting_handler)
+                    if self._phone_pair:
+                        hub.set_pairing_key(self._phone_pair)
+                    hub.start()
+                    if self._phone_stopping:
+                        hub.stop()
+                        return
+                    self._phone_hub = hub
+                    self.phone_status.emit("tailscale_ready:" + hub.phone_url, False)
+                except Exception as exc:
+                    if hub is not None:
+                        try:
+                            hub.stop()
+                        except Exception:
+                            pass
+                    self.phone_status.emit("tailscale_error:" + str(exc), True)
+
+            threading.Thread(target=prepare_tailscale, daemon=True, name="spidy-phone-tailscale").start()
+            return
+
+        if prepare_only:
+            return
+        if self._phone_pair is None:
+            value, ok = QInputDialog.getText(
+                self, "Pair SPIDY Phone",
+                "Enter the 32-character pairing key shown in SPIDY Phone.")
+            if not ok:
+                return
+            key = "".join(value.lower().split())
+            if not re.fullmatch(r"[a-f0-9]{32}", key):
+                self.show_notification("Phone", "Enter the complete 32-character pairing key.")
+                return
+            self._phone_pair = key
+            try:
+                save_pairing_key(key)
+            except Exception:
+                self.show_notification("Phone", "Pairing works for this session. Windows could not save the pairing key.")
+        key = self._phone_pair
+        self._phone_busy = True
+        self.show_notification("Phone", "Waiting for SPIDY Phone…")
+
+        def ring():
+            try:
+                self._phone_hub.set_pairing_key(key)
+                result = self._phone_hub.call(lambda state: self.phone_status.emit(state, False), announcement=announcement)
+                self.phone_status.emit(result, False)
+            except (OSError, ValueError, RuntimeError, TimeoutError) as exc:
+                self.phone_status.emit(str(exc), True)
+
+        threading.Thread(target=ring, daemon=True, name="spidy-phone").start()
+
+    def _phone_update(self, message, failed):
+        if self._phone_stopping:
+            return
+        log.info('Phone call state={state} | failed={failed}', state=message.split(':', 1)[0], failed=failed)
+        if self._call_ring_callback is not None and (message == 'ringing' or failed or message in {'missed', 'declined', 'ended'}):
+            callback, self._call_ring_callback = self._call_ring_callback, None
+            callback(message == 'ringing', message)
+        self.phone_card.status = ('Connection unavailable' if failed else {
+            'waiting': 'Waiting for your phone…', 'ringing': 'Ringing…',
+            'connected': 'Live voice call', 'ended': 'Call ended',
+        }.get(message, 'Private link ready' if message.startswith('tailscale_ready:') else message.capitalize()))
+        self.phone_card.update()
+        if message.startswith("tailscale_ready:"):
+            self._phone_starting = False
+            self._phone_url = message.split(":", 1)[1]
+            if self._automated_call is not None:
+                self._phone_quiet = False
+                self._start_automated_call()
+                return
+            if self._phone_quiet:
+                self._phone_quiet = False
+                return
+            box = QMessageBox(self)
+            box.setWindowTitle("Private SPIDY Phone connection")
+            box.setText(
+                "SPIDY is listening on this laptop's private Tailscale network. Connect the phone "
+                "to the same Tailscale account, copy this address into SPIDY Phone, and tap Connect. "
+                "Then tap Call my phone here and enter the phone's pairing key.\n\n"
+                + self._phone_url
+                + "\n\nKeep the pairing key private. Tailscale must be connected on both devices.")
+            box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.TextSelectableByKeyboard)
+            box.exec()
+            return
+        if message.startswith("tailscale_error:"):
+            if self._automated_call is not None:
+                _, callback = self._automated_call
+                self._automated_call = None
+                callback(False, message.split(':', 1)[1])
+            self._phone_starting = False
+            self._phone_url = ""
+            detail = message.split(":", 1)[1][:180]
+            log.warning('Phone connection unavailable; automatic retry enabled: {error}', error=detail)
+            if not self._phone_quiet:
+                self.show_notification("Phone", detail)
+            self._phone_quiet = False
+            return
+        self._phone_busy = message in {"waiting", "ringing", "connected"}
+        if message == "waiting":
+            self.show_notification("Phone", "Waiting for SPIDY Phone to connect…")
+        elif message == "connected":
+            self.show_notification("Phone", "Live voice call connected.")
+        elif message == "ended":
+            self.show_notification("Phone", "Call ended.")
+        else:
+            self.show_notification("Phone", message.capitalize())
+
+    def _stop_phone_services(self):
+        self._phone_stopping = True
+        self._phone_reconnect.stop()
+        if self._phone_hub is not None:
+            try:
+                self._phone_hub.stop()
+            except Exception:
+                pass
 
     def _on_quick(self, cmd: str, label: str) -> None:
         self.confirm.ask(f"{label}?", f"Spidy will {label.lower()} this computer. Save your work first.", cmd)
@@ -398,10 +617,16 @@ class DashboardWindow(QWidget):
 
     def show_page(self, name: str) -> None:
         self._page = name
+        self.rail.current = name
+        self.rail.update()
+        self._bg = None
+        self.update()
         home = name == "Home"
         for w in self._home:
             w.setVisible(home)
-        self.input.setVisible(home and self.voice.mode == "text")
+        self.composer.setVisible(home or name == "Chat")
+        x, y = LAYOUT['composer'] if home else (465, 820)
+        self.composer.move(round(x*self.k), round(y*self.k))
         self.chat.setVisible(name == "Chat")
         for key, page in self.pages.items():
             page.setVisible(key == name)

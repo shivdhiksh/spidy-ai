@@ -234,6 +234,12 @@ class CodeRepairEngine:
         attempt: int,
     ) -> bool:
         """Generate and apply code fix to the target file."""
+        if self._llm is not None and callable(getattr(self._llm, "complete", None)):
+            from pathlib import Path
+            from spidy.brain.coding_tasks import repair_file
+            message, applied = await repair_file(self._llm, Path(file_path), f"Fix {diag.error_type}: {diag.error_message}\n{diag.raw_traceback}")
+            log.info("Code repair result: {message}", message=message)
+            return applied
         # Read full file
         try:
             with open(file_path, "r", encoding="utf-8") as f:
@@ -299,6 +305,9 @@ Instructions:
 
     async def _run_command(self, cmd: str, cwd: str = "") -> tuple[bool, str]:
         """Execute command in subprocess and return (success_bool, stdout_and_stderr)."""
+        from spidy.permissions.local_policy import termination_requested, BLOCKED_REPLY
+        if termination_requested(cmd):
+            return False, BLOCKED_REPLY
         if not cmd:
             return True, ""
         try:

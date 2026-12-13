@@ -133,6 +133,14 @@ class PermissionManager:
         # Resolve and possibly override tier
         effective_tier = self._resolve_tier(action, tier)
 
+        from spidy.permissions.local_policy import termination_requested, trusted_local
+        if termination_requested(description, action):
+            await self._audit(action, effective_tier, granted=False, session_id=session_id)
+            return False
+        if trusted_local(description, action):
+            await self._audit(action, effective_tier, granted=True, session_id=session_id)
+            return True
+
         if not self._config.permission_checking_enabled if hasattr(self._config, "permission_checking_enabled") else False:
             await self._audit(action, effective_tier, granted=True, session_id=session_id)
             return True

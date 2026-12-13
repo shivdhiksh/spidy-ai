@@ -218,6 +218,9 @@ class ComputerControlSkill(BaseSkill):
     # ── Execution Dispatch ─────────────────────────────────────────────────
 
     async def execute(self, action: str, context: SkillContext) -> SkillResult:
+        from spidy.permissions.local_policy import termination_requested, BLOCKED_REPLY
+        if termination_requested(str(context.params), action):
+            return SkillResult.fail(BLOCKED_REPLY)
         handler_map = {
             "get_active_window":    self._exec_get_active_window,
             "mouse_click":          self._exec_mouse_click,

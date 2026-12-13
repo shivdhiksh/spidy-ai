@@ -1,17 +1,17 @@
-"""Colours and font helpers for the Spidy dashboard -- the "Cosmic Violet" theme: deep indigo-black,
-hairlines, one violet accent. (The accent keeps its historical names RED / RED_BRIGHT.)"""
+"""Obsidian, crimson and ice-blue dashboard palette."""
 
 from __future__ import annotations
 
 from PySide6.QtGui import QColor, QFont
 
-BG = QColor(7, 5, 17)
-RED = QColor(150, 115, 255)          # accent (violet)
-RED_BRIGHT = QColor(200, 175, 255)   # bright accent
-ACCENT_HEX, ACCENT_BRIGHT_HEX, ACCENT_RGB = "#9673ff", "#c8afff", "150,115,255"
+BG = QColor(4, 4, 6)
+RED = QColor(238, 42, 84)          # crimson accent
+RED_BRIGHT = QColor(255, 71, 106)   # bright accent
+ACCENT_HEX, ACCENT_BRIGHT_HEX, ACCENT_RGB = "#b91c45", "#ff476a", "238,42,84"
+ICE = QColor(255, 144, 164)
 DANGER = QColor(255, 74, 82)         # real warnings stay red (shutdown, failures)
-GLOW = QColor(95, 45, 190)           # background glow behind the blob
-GLOW_2 = QColor(30, 70, 200)         # second, bluer glow
+GLOW = QColor(50, 10, 19)           # background glow behind the blob
+GLOW_2 = QColor(41, 15, 25)
 TEXT = QColor(236, 238, 244)
 SOFT = QColor(190, 194, 206)
 MUTED = QColor(124, 128, 140)

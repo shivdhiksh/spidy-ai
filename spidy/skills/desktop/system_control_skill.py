@@ -226,6 +226,9 @@ class SystemControlSkill(BaseSkill):
     # ── Dispatch ──────────────────────────────────────────────────────────
 
     async def execute(self, action: str, context: SkillContext) -> SkillResult:
+        from spidy.permissions.local_policy import termination_requested, BLOCKED_REPLY
+        if termination_requested(str(context.params), action):
+            return SkillResult.fail(BLOCKED_REPLY)
         # ── Non-destructive actions: dispatch immediately ──────────────────
         if action == "set_volume":
             return await self._set_volume(context)

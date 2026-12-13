@@ -293,6 +293,9 @@ class AppSkill(BaseSkill):
     # ── Dispatch ──────────────────────────────────────────────────────────
 
     async def execute(self, action: str, context: SkillContext) -> SkillResult:
+        from spidy.permissions.local_policy import termination_requested, BLOCKED_REPLY
+        if termination_requested(str(context.params), action):
+            return SkillResult.fail(BLOCKED_REPLY)
         if action == "detect_running_apps":
             return await self._detect_running_apps(context)
         if action == "launch_app":
