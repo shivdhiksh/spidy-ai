@@ -1,205 +1,149 @@
-# Spidy — Your AI Desktop Companion
+# Spidy
 
-> Say **"Hey Spidy"**. She wakes up, listens, talks back, and does things on your Windows PC.
+**A voice-first AI companion for Windows, with an animated desktop pet, an Android app, and a coding agent in VS Code.**
 
-[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://python.org)
-[![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%2F11-informational.svg)](#requirements)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](#license)
+Say **“Hey Spidy”** or type in the dashboard to open an app, find a file, start a coding task, or pick up a conversation. Spidy can stay in the tray while its pet roams the desktop.
 
-Spidy is an always-on, voice-first desktop assistant for Windows. A tiny wake-word model listens in the
-background; when you say "Hey Spidy" (or "Wake up Spidy") the dashboard appears, she answers "Yes boss.", and
-you can talk to her or type. She opens apps and sites, finds your files, writes code, looks at your screen and
-plans multi-step tasks, and she speaks her answers in a natural female American voice.
+[Quick start](#quick-start) · [What you can do](#what-you-can-do) · [Desktop pet](#desktop-pet) · [Companion apps](#companion-apps) · [Configuration and privacy](#configuration-and-privacy)
 
----
+![Spidy desktop dashboard with red holographic eyes, voice and text controls, and the conversation panel](docs/media/desktop.png)
 
-## Features
+## What you can do
 
-| Area | What Spidy does |
-|---|---|
-| **Voice** | Wake word ("Hey Spidy" / "Wake up Spidy"), speech-to-text, spoken replies, hands-free conversation that stays open between questions |
-| **Wake-word accuracy** | Two-stage detection like a phone: the small ONNX model must be very sure (score 0.9+) before Whisper even runs, then Whisper must hear the name being *called* ("Hey / Okay / Wake up Spidy"). Silence never counts, and typical TV / noise phrases ("subscribe to our channel", one phrase repeated) are ignored |
-| **Apps & websites** | "Open VS Code and WhatsApp", "open YouTube": launches the real app and tells you honestly if it could not |
-| **Files** | Find and open files by name, recent-files list, quick folders |
-| **Browser** | Open sites, search, play YouTube, browser automation |
-| **Code assistant (live)** | Writes code *on screen*: VS Code opens and you watch the code appear as she writes it. Any language (Python, JavaScript, Java, C++, Go, SQL, HTML ...). Ask for a whole project ("a todo website with frontend and backend") and she plans the files, opens the project in VS Code and writes every file live, then tells you how to run it. Also explains and fixes code you copied |
-| **Screen vision** | "What's on my screen?", read text, summarise what you are looking at |
-| **Autonomous tasks** | Plans multi-step goals, executes them, verifies the result, and asks before anything risky |
-| **Dashboard** | "Cosmic Violet" HUD: a 3D ball of glowing dots that softly swells and ripples with her voice and yours, live captions of what you say, live CPU/GPU/RAM/network, weather, and a working screen for every menu item |
-| **Desktop pet** | While the HUD is closed a little chibi Spidey walks along your taskbar, blinks, waves and swings on a web. Click him to open Spidy; say "Hey Spidy" and he hops up and turns into the HUD. Right-click to hide him (`ui.desktop_pet` in the config) |
-| **Always on, light on resources** | Starts with Windows, lives in the tray, loads the heavy speech models only when the wake word starts to sound and frees them when idle |
-| **Everyday tasks, instantly** | Websites, Google search, weather, a daily briefing (time, weather, headlines), timers that ring, folders, file search that shows the file in Explorer, "create a Python program that…" writes a real file and opens it in VS Code, "explain / fix the code I copied" |
-| **Natural voice** | Female American voice that sounds glad about good news, gentle when something fails and curious when asking; never reads symbols, emoji or markdown aloud |
-| **Memory** | "Remember that…" is kept across restarts and used in later answers; "what do you remember about me?" |
-| **Safe** | Permission tiers, confirmation for dangerous actions, no fake "done" messages |
+| Feature | Try it |
+| --- | --- |
+| Voice and chat | Say “Hey Spidy, open VS Code.” Say “Spidy stop” during playback or send a new message to interrupt a reply. |
+| Windows tasks | Ask Spidy to open a website, find a file, set a timer, or show system information. |
+| Screen and PDFs | Ask “What’s on my screen?” or right-click the pet and choose **Study a PDF**. |
+| Coding | Open a trusted local folder in VS Code, then ask Spidy to edit files or run project checks. Review changes in VS Code’s diff view. |
+| Memory | Say “Remember that I prefer concise replies,” then ask “What do you remember about me?” in a later session. |
+| Desktop pet | Click the pet to open the dashboard or right-click it and choose **Games → Rock Paper Scissors**. The pet reacts to wins, losses, and ties. |
 
----
+## Desktop pet
 
-## How it works
+When the dashboard is hidden, Spidy’s animated pet can walk around your desktop, swing on webs, or settle into a web hammock. Click the pet to open the dashboard and watch it turn into the red holographic eyes.
 
-```
- microphone ──► wake-word model ──► Whisper confirms "Spidy" ──► dashboard appears, "Yes boss."
-                                                                      │
-                  speech-to-text (faster-whisper) ◄───────────────────┘
-                              │
-                              ▼
-        intent classifier ──► Brain ──► planner ──► skills / agent ──► result
-                              │                          (apps, files, browser, code, vision)
-                              ▼
-                  text-to-speech (Piper) ──► speakers
-```
+| Control | What happens |
+| --- | --- |
+| **Left-click** | Open the desktop dashboard. |
+| **Drag and release** | Move the pet or toss it across the screen. |
+| **Right-click → Wave! / Swing on a web** | Trigger a pet animation. |
+| **Right-click → Sit calm / Walk around** | Switch between sitting and roaming. |
+| **Right-click → Study a PDF** | Choose a PDF and open Spidy to discuss it. |
+| **Right-click → Games → Rock Paper Scissors** | Pick a move, wait for the reveal, and track wins and draws. Reset the score at any time between rounds. |
 
-* **LLM:** NVIDIA NIM (primary) with OpenRouter fallback; the wake word, speech-to-text and text-to-speech all run
-  locally.
-* **UI:** PySide6 (Qt). The dashboard talks to the core through a thread-safe event bus.
-* **Core:** asyncio event bus, voice engine, brain, autonomous agent, skills registry, plugin system.
+The pet reacts on the desktop after each round. Its win triggers a confetti dance, its loss brings dramatic tears, and a tie gets a confused wobble.
 
----
+| Spidy wins | Spidy loses | Tie |
+| --- | --- | --- |
+| ![Pet surrounded by confetti with a victory dance caption](docs/media/pet-win.png) | ![Pet shedding cartoon tears after losing](docs/media/pet-loss.png) | ![Pet with floating question marks after a tie](docs/media/pet-tie.png) |
 
-## Requirements
+<img src="docs/media/pet-game.png" alt="Rock Paper Scissors with Spidy, showing move buttons and the scoreboard" width="420">
 
-* Windows 10 / 11
-* Python 3.11 or later (tested with 3.11 and 3.13)
-* A microphone and speakers
-* Optional: an NVIDIA GPU (CUDA) makes speech recognition faster; everything also runs on CPU
-* Optional: an NVIDIA NIM and/or OpenRouter API key for the language model
+## Quick start
 
-## Install
+The screenshots and feature guide reflect ongoing development. For the published Android and cloud code, use the [development branch](https://github.com/shivdhiksh/spidy-ai/tree/perf/reduce-ram-usage).
+
+You’ll need **Windows 10 or 11**, **Python 3.11+**, and Git. A microphone and speakers are needed for voice mode. Speech recognition supports CPU operation and can use compatible NVIDIA GPUs.
+
+**1. Install dependencies** in PowerShell.
 
 ```powershell
 git clone https://github.com/shivdhiksh/spidy-ai.git
 cd spidy-ai
-
 python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-pip install -e .
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -e .
 ```
 
-### Download the voice models
-
-The speech and wake-word models are not stored in git (they are large). Download them once:
+**2. Download the voice models.** The repository includes the custom wake-word models. The setup script downloads their dependencies, Whisper, and the offline Piper voice.
 
 ```powershell
-python scripts/setup_models.py --tts --voice en_US-lessac-high   # Spidy's voice (female, American English)
-python scripts/setup_models.py --stt                              # speech recognition
-python scripts/setup_models.py --wake-word                        # openWakeWord feature models
+.\.venv\Scripts\python.exe scripts/setup_models.py --wake-word
+.\.venv\Scripts\python.exe scripts/setup_models.py --stt
+.\.venv\Scripts\python.exe scripts/setup_models.py --tts --voice en_US-lessac-high
 ```
 
-The two small custom wake-word models ("Hey Spidy" and "Wake up Spidy", about 10 KB) are included in `assets/models/wake_word/`. To retrain them: `python scripts/build_spidy_wake_models.py`.
-
-### Add your API keys
+**3. Configure a model provider.** Copy the example environment file, then set `NVIDIA_API_KEY` and/or `OPENROUTER_API_KEY` for AI chat and coding tasks. Keep your keys in the ignored `.env` file.
 
 ```powershell
-copy .env.example .env      # then edit .env
+Copy-Item .env.example .env
 ```
 
-Put your `NVIDIA_API_KEY` and/or `OPENROUTER_API_KEY` in `.env`. The file is git-ignored; never commit it.
-
-## Run
+**4. Launch Spidy.**
 
 ```powershell
-python -m spidy.main                 # start Spidy with the dashboard
-python -m spidy.main --background    # start hidden; the dashboard appears when you say "Hey Spidy"
-python -m spidy.main --text-mode     # type instead of speak
-python -m spidy.main --quit          # ask a running Spidy to close
+.\.venv\Scripts\python.exe -m spidy.main
 ```
 
-### Start with Windows
+Use `--background` to start hidden, `--text-mode` to start in text mode, or `--quit` to stop a running instance. Use `--install-autostart` to start Spidy at Windows sign-in, and `--status-autostart` or `--uninstall-autostart` to manage that setting.
 
-```powershell
-python -m spidy.main --install-autostart     # also: --status-autostart, --uninstall-autostart
-```
+## Companion apps
 
-This creates a per-user Windows **Task Scheduler** task, "Spidy Assistant" (no admin needed), that starts Spidy
-hidden 15 seconds after you log in and again whenever you unlock the PC. If she is already running the extra start is
-ignored, so after every boot, restart or unlock only the light wake-word listener is waiting for "Hey Spidy". (The
-older registry Run entry proved unreliable: Windows sometimes skipped it after a reboot.) Each start is noted in
-`%LOCALAPPDATA%\Spidy\boot.log`.
+| Component | What it adds | Setup |
+| --- | --- | --- |
+| **Spidy Phone** | Android chat and two-way in-app voice calls. Pair with the Windows app for access to desktop tasks. | [Android guide](https://github.com/shivdhiksh/spidy-ai/blob/perf/reduce-ram-usage/android/README.md) |
+| **Spidy Cloud** | Optional Cloudflare deployment for phone chat and calls while the laptop is off, plus scheduled reminders and Google account integration. Windows actions require a running desktop instance. | [Cloud setup](https://github.com/shivdhiksh/spidy-ai/blob/perf/reduce-ram-usage/cloud/README.md) |
+| **Spidy for VS Code** | A coding chat sidebar with native edits, diffs, and terminal output. It uses the local Spidy installation and its configured AI provider. | Development preview |
 
-Spidy runs under a small supervisor (`--supervise`) that starts her again if she ever crashes, and the microphone
-listener restarts itself if the mic stream dies.
+## Spidy Phone
 
+Spidy Phone brings the companion to Android. Use **Home** for shortcuts, **Chat** for written requests, **Calls** for two-way voice conversations, and **Controls** for scheduled calls and email alerts. **Settings** groups connection details, voice preferences, notification permissions, and privacy controls.
 
+| Phone conversation screen | Home and Settings design |
+| --- | --- |
+| <img src="docs/media/android-conversation.png" alt="Earlier Spidy Phone build showing the conversation screen, message box, and voice call button" width="250"> | <img src="docs/media/android-design.png" alt="Spidy Phone design preview showing the Home shortcuts and Settings categories" width="540"> |
+| Screenshot from an earlier Android build. | Design preview of the newer layout. |
 
-### Using the window
+### Choose a connection
 
-| Button | What it does |
-|---|---|
-| **–** (minimize) | Sends Spidy to the taskbar; she keeps listening |
-| **X**, or saying "close yourself" / "go away" | Hides the window and stops speech and running tasks; she keeps listening for "Hey Spidy" |
-| **Settings → Quit Spidy**, tray → Quit, or saying "shut down Spidy" / "quit completely" | Closes Spidy completely |
+| | Private connection | Cloud connection |
+| --- | --- | --- |
+| **Setup** | Connect your phone and PC to the same Tailscale network, then pair them in Spidy. | Deploy the optional Cloudflare backend and point the phone app to your deployment. |
+| **Chat and calls** | Handled by Spidy on your running Windows PC. | Cloud chat and calls can work when the PC is off. |
+| **Windows actions** | Run on the connected PC. | Still require the Windows PC and desktop Spidy to be reachable. |
+| **Gmail and Calendar** | Requires cloud setup. | Available after connecting your Google account to the cloud deployment. |
 
-The menu on the left has a working screen for **Voice, Browser, Files, Apps, Automate, Code, Vision, Memory** and
-**Settings**; every button either sends a request to Spidy (the answer appears in Chat) or acts directly.
+### Pair your phone with your PC
 
----
+1. Build and install the Android app on Android 8.0 or later using the [Android setup guide](https://github.com/shivdhiksh/spidy-ai/blob/perf/reduce-ram-usage/android/README.md#first-connection).
+2. Sign in to Tailscale on both devices and connect them to the same network.
+3. In the desktop dashboard, select **Call my phone**. Enter the displayed connection address in Spidy Phone and tap **Connect**.
+4. Select **Call my phone** again on Windows and enter the pairing key shown by the phone. Keep that key private.
+5. Open the incoming call, tap **Answer**, and grant microphone access. You can also start a call from the phone’s **Calls** tab.
 
-## Configuration
+### Calls, reminders, and Google
 
-Everything is in [`config/spidy_config.yaml`](config/spidy_config.yaml). The most useful settings:
+- **Incoming calls.** Allow Android notifications to receive alerts while using other apps. Opening a call notification brings up the call screen, where you can answer or decline. Choose an available audio output from the in-call menu.
+- **Scheduled calls.** With cloud mode configured, open **Controls → Scheduled calls** or ask Spidy to call at a specific time. For example, say “Call me tomorrow at 9 AM.”
+- **Calendar and email.** Connect Google through Settings to ask about upcoming events or look up a specific email. Use **Controls → Email alerts** to manage proactive alerts separately from searches you ask for yourself.
+- **Call voice.** Choose a voice in Settings. Cloud playback can use Natasha, and the Piper option requires the compatible Android voice engine.
 
-| Setting | Meaning |
-|---|---|
-| `voice.wake_word.threshold` | Wake-word sensitivity |
-| `voice.wake_word.verify_with_stt` | Whisper confirms the name before waking (recommended) |
-| `voice.tts.voice` | Piper voice (default `en_US-lessac-high`) |
-| `voice.wake_ack.phrases` | What she says when she wakes (default "Yes boss.") |
-| `voice.stt.idle_unload_seconds` | Free the speech model after this much quiet (0 = keep loaded) |
-| `voice.barge_in.interrupt_on_speech` | Experimental: talk over her to interrupt (off by default; unreliable on laptop speakers). "Spidy stop" always works |
-| `ui.always_on_top`, `ui.weather_city` | Window behaviour and the weather shown in the header |
+Calls ring inside Spidy Phone over the internet. For cloud credentials, deployment steps, and Google permissions, see the [Spidy Cloud guide](https://github.com/shivdhiksh/spidy-ai/blob/perf/reduce-ram-usage/cloud/README.md).
 
----
+## How Spidy works
 
-## Project structure
+1. The desktop wake-word detector listens for “Hey Spidy.” You can also use the dashboard or the default `Ctrl+Space` shortcut.
+2. Whisper transcribes speech locally. Spidy routes the request to a desktop action or the configured AI provider.
+3. The dashboard displays the response. Voice mode reads it aloud with Natasha, with Piper available offline.
+4. The Android app connects to the desktop or your optional Cloudflare deployment. Cloud chat and calls can run independently, while Windows actions run on the laptop.
 
-```
-spidy/
-├── core/          # app bootstrap, event bus, lifecycle, watchdog, single-instance guard
-├── voice/         # session manager, barge-in, interruption, echo canceller, transcript guards
-├── perception/    # microphone capture, wake word + verifier, STT (faster-whisper), TTS (Piper), context observers
-├── brain/         # intent classification, planning, conversation, self-commands
-├── agent/         # autonomous goal planner, executor, verifier, code agent
-├── skills/        # desktop (apps, files, system), browser, and the tool registry
-├── browser/       # browser automation backends
-├── vision/        # screen understanding
-├── memory/ knowledge/ learning/   # what Spidy remembers and learns
-├── llm/           # NVIDIA NIM / OpenRouter clients and router
-├── permissions/   # permission tiers and audit log
-├── plugins/       # plugin discovery and sandboxing
-├── ui/            # PySide6 dashboard, tray, global hotkey, notifications
-│   └── dashboard/ # window, panels, the light-sphere face, working menu pages
-└── desktop/       # autostart and desktop controller
-config/            # spidy_config.yaml, system prompt
-scripts/           # model download, wake-word training, live verification scripts
-tests/             # unit, integration and acceptance tests
-```
+## Configuration and privacy
+
+- **Voice.** Edit [Spidy’s configuration](config/spidy_config.yaml) to change wake sensitivity, enable or disable speaking interruptions, or choose a voice. The supplied configuration uses online Natasha speech with an offline Piper fallback. Wake-word detection and desktop speech recognition run locally.
+- **AI providers.** AI requests use your configured provider. Screen questions can send a screenshot to the vision provider. Coding requests can send relevant project code and command output.
+- **Memory.** Spidy stores personal memory in a local SQLite database. Cloud sync is available when configured.
+- **Phone and Google data.** Cloud conversations and connected Gmail and Calendar lookups are processed by your configured deployment. See the [cloud guide](https://github.com/shivdhiksh/spidy-ai/blob/perf/reduce-ram-usage/cloud/README.md) for setup and access scopes.
+
+If “Hey Spidy” doesn’t respond, check Windows microphone permissions and look for `[WAKE VERIFY]` in `%APPDATA%\Spidy\logs`. You can also open the dashboard and use the mic button or text input.
 
 ## Development
 
+The Python application lives in `spidy/`. The Android app, Cloudflare Worker, and VS Code extension live in `android/`, `cloud/`, and `vscode-extension/`.
+
 ```powershell
-pytest tests/unit -q                       # fast unit tests (offscreen Qt: set QT_QPA_PLATFORM=offscreen)
-pytest tests/unit --cov=spidy              # with coverage
-ruff check spidy tests                     # lint
+$env:QT_QPA_PLATFORM = "offscreen"
+.\.venv\Scripts\python.exe -m pytest tests/unit -q
 ```
-
-Known issues: `tests/unit/test_browser_agent.py` has failing tests (an outdated fake backend), and one
-integration acceptance test (`test_acceptance_03`) fails on a "save it to to" phrasing bug.
-
-## Privacy
-
-Questions about your screen ("what's on my screen?", "read the text on my screen") take a screenshot and send it to NVIDIA's vision model (
-vidia/nemotron-3.5-super-vl-120b-a12b) to be described. Screenshots are also saved in Pictures\Spidy. Everything else about the screen ("which app am I using?") stays on your PC.
-
-## Troubleshooting
-
-* **"Hey Spidy" does not respond:** check the log in `%APPDATA%\Spidy\logs`. Wake attempts rejected by the
-  Whisper check are logged as `[WAKE VERIFY] rejected ... heard='...'` with what the microphone heard.
-* **High RAM:** the speech models load when the wake word starts to sound and unload after
-  `voice.stt.idle_unload_seconds` of quiet.
-* **Spidy is not running after you pressed Settings → Quit:** that fully closes her; start her again (or restart
-  Windows if autostart is on).
-
-## License
 
 MIT © Shiva
