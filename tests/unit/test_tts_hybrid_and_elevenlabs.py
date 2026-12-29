@@ -171,8 +171,13 @@ def test_voice_pipeline_factory_builds_tts_manager():
     assert config.voice.tts.engine == "hybrid"
     assert config.voice.tts.elevenlabs_voice_id == "ZYk9CB0JtzXJrxcnt9Oz"
 
+    config.voice.wake_word.model = "null"
     bus = EventBus()
-    engine = VoiceEngineFactory.build(config, bus)
+    with (
+        patch("spidy.perception.voice.factory.FasterWhisperRecognizer.load"),
+        patch.object(TTSManager, "load"),
+    ):
+        engine = VoiceEngineFactory.build(config, bus)
     assert isinstance(engine._tts, TTSManager)
 
 

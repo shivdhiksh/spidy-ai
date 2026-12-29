@@ -10,6 +10,7 @@ anyio==4.4.0
 sounddevice==0.4.7
 numpy>=2.0.0
 psutil==5.9.8
+tzdata>=2024.1; sys_platform == "win32"
 
 # Milestone 5 — Desktop Overlay UI
 PySide6>=6.7.0          # Qt6 Python bindings for the overlay window

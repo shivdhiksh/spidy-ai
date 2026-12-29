@@ -7,34 +7,22 @@ and cleanly activate new sessions across multiple wake words.
 """
 
 import asyncio
-import threading
-from unittest.mock import AsyncMock, MagicMock, patch
+import time
+from unittest.mock import AsyncMock, MagicMock
 
 import numpy as np
 import pytest
 
+from spidy.config.manager import WakeAckConfig
 from spidy.core.event_bus import EventBus
-from spidy.perception.voice.audio_capture import AudioCaptureEngine, CaptureMode
-from spidy.perception.voice.engine import (
-    VoiceEngine,
-    VoiceState,
-    VoiceTranscriptEvent,
-    WakeWordDetectedEvent,
-)
+from spidy.perception.voice.audio_capture import CaptureMode
+from spidy.perception.voice.engine import VoiceEngine, VoiceState
 from spidy.perception.voice.stt.base import SpeechRecognizer, TranscriptResult
 from spidy.perception.voice.tts.base import TTSEngine
 from spidy.perception.voice.wake_word.base import WakeWordModel
-from spidy.perception.voice.wake_word.openwakeword import NullWakeWordModel, OpenWakeWordModel
 from spidy.ui.events import UIStateChangeEvent
 from spidy.voice.continuous import ContinuousVoiceController
-from spidy.voice.session import (
-    VoiceSessionEndedEvent,
-    VoiceSessionManager,
-    VoiceSessionStartedEvent,
-    VoiceSessionState,
-    VoiceSessionTimeoutEvent,
-)
-from spidy.config.manager import WakeAckConfig
+from spidy.voice.session import VoiceSessionManager, VoiceSessionState
 from spidy.voice.wake_ack import WakeAcknowledger
 
 
@@ -162,21 +150,28 @@ class _MockOWWModel(WakeWordModel):
 
 
 @pytest.fixture
-async def voice_stack():
+async def voice_stack(monkeypatch):
     bus = EventBus()
     bus.set_loop(asyncio.get_running_loop())
     wake_model = _MockOWWModel(["hey_spidy", "wake_up_spidy", "hey_jarvis"])
     stt = _FakeSTT()
     tts = _FakeTTS()
 
-    with patch("sounddevice.InputStream"), patch("sounddevice.query_devices"):
-        engine = VoiceEngine(
-            bus=bus,
-            wake_word_model=wake_model,
-            recognizer=stt,
-            tts=tts,
-            sample_rate=16000,
-        )
+    def read_silent_frames(frame_count):
+        time.sleep(frame_count / 16000)
+        return np.zeros((frame_count, 1), dtype=np.float32), False
+
+    stream = MagicMock()
+    stream.__enter__.return_value.read.side_effect = read_silent_frames
+    monkeypatch.setattr("sounddevice.InputStream", MagicMock(return_value=stream))
+    monkeypatch.setattr("sounddevice.query_devices", MagicMock(return_value={}))
+    engine = VoiceEngine(
+        bus=bus,
+        wake_word_model=wake_model,
+        recognizer=stt,
+        tts=tts,
+        sample_rate=16000,
+    )
 
     session_mgr = VoiceSessionManager(
         bus=bus,
@@ -202,7 +197,7 @@ async def voice_stack():
         continuous_mode=True,
     )
 
-    return {
+    yield {
         "bus": bus,
         "engine": engine,
         "wake_model": wake_model,
@@ -213,6 +208,9 @@ async def voice_stack():
         "tts": tts,
         "streaming_tts": streaming_tts,
     }
+    await controller.stop()
+    if engine.state != VoiceState.STOPPED:
+        await engine.stop()
 
 
 # ── Required Tests ────────────────────────────────────────────────────────────

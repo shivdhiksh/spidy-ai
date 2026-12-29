@@ -15,6 +15,8 @@ Validates:
 from __future__ import annotations
 
 import asyncio
+import sys
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 import numpy as np
 import pytest
@@ -177,19 +179,24 @@ class TestStreamingTTSPipelining:
 
 class TestPiperEngineOptimizations:
 
-    def test_piper_prewarm_on_load(self):
+    def test_piper_prewarm_on_load(self, monkeypatch):
         """PiperTTSEngine.load() pre-warms the ONNX graph with a dummy synthesis."""
-        with patch("piper.PiperVoice.load") as mock_piper_load:
-            mock_voice = MagicMock()
-            mock_voice.config.sample_rate = 22050
-            mock_piper_load.return_value = mock_voice
+        mock_voice = MagicMock()
+        mock_voice.config.sample_rate = 22050
+        mock_piper_load = MagicMock(return_value=mock_voice)
+        monkeypatch.setitem(
+            sys.modules, "piper", SimpleNamespace(PiperVoice=SimpleNamespace(load=mock_piper_load))
+        )
 
-            engine = PiperTTSEngine()
-            with patch.object(engine, "_resolve_model_path", return_value=MagicMock()):
-                with patch.object(engine, "_synthesize_sync", return_value=_fake_audio_buffer()) as mock_syn:
-                    engine.load()
-                    assert engine.is_loaded is True
-                    mock_syn.assert_called_with("ready")
+        engine = PiperTTSEngine()
+        with (
+            patch.object(engine, "_resolve_model_path", return_value=MagicMock()),
+            patch.object(engine, "_synthesize_sync", return_value=_fake_audio_buffer()) as mock_syn,
+        ):
+            engine.load()
+        assert engine.is_loaded is True
+        mock_piper_load.assert_called_once()
+        mock_syn.assert_called_with("ready")
 
     def test_piper_unload_cleans_up_stream(self):
         """PiperTTSEngine.unload() stops and closes the persistent stream."""
