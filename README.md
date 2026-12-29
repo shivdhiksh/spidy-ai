@@ -1,48 +1,73 @@
+<div align="center">
+
 # Spidy
 
-**A voice-first AI companion for Windows, with an animated desktop pet, an Android app, and a coding agent in VS Code.**
+**A Windows AI companion you can talk to, a desktop pet you can play with, and an Android app you can call.**
 
-Say **“Hey Spidy”** or type in the dashboard to open an app, find a file, start a coding task, or pick up a conversation. Spidy can stay in the tray while its pet roams the desktop.
+[Get started](#quick-start) · [Desktop pet](#desktop-pet) · [Spidy Phone](#spidy-phone) · [How it works](#how-spidy-works)
 
-[Quick start](#quick-start) · [What you can do](#what-you-can-do) · [Desktop pet](#desktop-pet) · [Companion apps](#companion-apps) · [Configuration and privacy](#configuration-and-privacy)
+Windows 10/11 · Python 3.11+ · Android 8+ · MIT
 
-![Spidy desktop dashboard with red holographic eyes, voice and text controls, and the conversation panel](docs/media/desktop.png)
+</div>
+
+![Spidy's Windows dashboard with holographic eyes, voice controls, and conversation history](docs/media/desktop.png)
+
+*Current development build of the Windows dashboard, shown with a sample conversation.*
+
+Open an app, find a project folder, ask about a PDF, or start a voice conversation with **“Hey Spidy.”** When you close the dashboard, the pet can roam your desktop. On Android, you can message Spidy or call her through the companion app.
 
 ## What you can do
 
-| Feature | Try it |
+| Task | Try asking |
 | --- | --- |
-| Voice and chat | Say “Hey Spidy, open VS Code.” Say “Spidy stop” during playback or send a new message to interrupt a reply. |
-| Windows tasks | Ask Spidy to open a website, find a file, set a timer, or show system information. |
-| Screen and PDFs | Ask “What’s on my screen?” or right-click the pet and choose **Study a PDF**. |
-| Coding | Open a trusted local folder in VS Code, then ask Spidy to edit files or run project checks. Review changes in VS Code’s diff view. |
-| Memory | Say “Remember that I prefer concise replies,” then ask “What do you remember about me?” in a later session. |
-| Desktop pet | Click the pet to open the dashboard or right-click it and choose **Games → Rock Paper Scissors**. The pet reacts to wins, losses, and ties. |
+| Open apps and websites | “Open VS Code and YouTube.” |
+| Find local files | “Find my Birthday project.” |
+| Get help with a PDF | Choose **Study a PDF** from the pet menu, then ask “What are the main points?” |
+| Ask about the screen | “What’s on my screen?” |
+| Work on a project | Open a trusted folder in VS Code and ask for an edit or a project check. Review changes in the diff view. |
+| Save a preference | “Remember that I prefer concise replies.” |
+| Set a timer | “Set a timer for five minutes.” |
 
 ## Desktop pet
 
-When the dashboard is hidden, Spidy’s animated pet can walk around your desktop, swing on webs, or settle into a web hammock. Click the pet to open the dashboard and watch it turn into the red holographic eyes.
+Click the pet to open the dashboard with a particle animation. Drag and release to toss her, or right-click to access games and pet controls. She can swing on webs, nap in a web hammock, and react to your game results.
 
-| Control | What happens |
-| --- | --- |
-| **Left-click** | Open the desktop dashboard. |
-| **Drag and release** | Move the pet or toss it across the screen. |
-| **Right-click → Wave! / Swing on a web** | Trigger a pet animation. |
-| **Right-click → Sit calm / Walk around** | Switch between sitting and roaming. |
-| **Right-click → Study a PDF** | Choose a PDF and open Spidy to discuss it. |
-| **Right-click → Games → Rock Paper Scissors** | Pick a move, wait for the reveal, and track wins and draws. Reset the score at any time between rounds. |
-
-The pet reacts on the desktop after each round. Its win triggers a confetti dance, its loss brings dramatic tears, and a tie gets a confused wobble.
-
-| Spidy wins | Spidy loses | Tie |
+| On the desktop | Mid-swing | Web hammock |
 | --- | --- | --- |
-| ![Pet surrounded by confetti with a victory dance caption](docs/media/pet-win.png) | ![Pet shedding cartoon tears after losing](docs/media/pet-loss.png) | ![Pet with floating question marks after a tie](docs/media/pet-tie.png) |
+| ![Spidy in her red-and-black suit with dark brown hair](docs/media/pet-idle.png) | ![Spidy swinging from a web](docs/media/pet-swing.png) | ![Spidy reclining in a woven web hammock](docs/media/pet-hammock.png) |
 
-<img src="docs/media/pet-game.png" alt="Rock Paper Scissors with Spidy, showing move buttons and the scoreboard" width="420">
+### Snack break
+
+Spidy lifts the lower edge of her mask for a bite. She takes occasional snack breaks on her own, or you can pick a snack under **Right-click → More Actions → Eat a snack** in the current build.
+
+| Burger | Cookie | Apple |
+| --- | --- | --- |
+| ![Spidy taking a bite of a burger](docs/media/pet-snack-burger.png) | ![Spidy holding a cookie to her mouth](docs/media/pet-snack-cookie.png) | ![Spidy taking a bite of a red apple](docs/media/pet-snack-apple.png) |
+
+### Pet games and reactions
+
+| Spidy wins | Spidy loses | It’s a tie |
+| --- | --- | --- |
+| ![Pet celebrating with confetti](docs/media/pet-win.png) | ![Pet shedding cartoon tears](docs/media/pet-loss.png) | ![Pet surrounded by question marks](docs/media/pet-tie.png) |
+
+<img src="docs/media/pet-game.png" alt="Rock Paper Scissors with Spidy, showing move buttons and a scoreboard" width="380">
+
+### Latest development features
+
+These features are in the development checkout and may differ from the public `main` branch.
+
+| Feature | How it works |
+| --- | --- |
+| **Spidy Block Puzzle** | Right-click the pet and choose **Games → Spidy Block Puzzle**. Drag pieces onto an 8×8 board. A preview highlights the nearest valid spot and the piece snaps into place on release. Fill rows or columns to clear them. Clear multiple lines for a combo bonus. |
+| **Scores and themes** | The puzzle tracks your score, lines cleared, and all-time high score. The palette changes every 500 points through Midnight, Ice, Sand, Grass, Ember, and Aurora. When none of the remaining pieces fit, the game shows your final score and the pet announces the end of the round. |
+| **More pet games** | Choose **Coin Flip**, **Guess the Number**, or **Rock Paper Scissors** from the pet’s Games menu. |
+| **Multiple monitors** | The pet can walk or swing between adjacent displays. A throw can carry her across the shared edge, and startup or long-idle cobwebs cover both monitors. |
+| **Pet controls** | Choose **Sit Calm** or **Walk Around**, move the pet to another display, or pause animations while keeping click-to-launch available. |
+| **Live Screen** | Start or stop Live Screen from the pet or dashboard. Capture stays active during the session so you can ask about what is currently visible. |
+
+<img src="docs/media/block-puzzle.png" alt="Spidy Block Puzzle in the Ice theme with an eight-by-eight board, a piece tray, and a score bar" width="390">
 
 ## Quick start
-
-The screenshots and feature guide reflect ongoing development. For the published Android and cloud code, use the [development branch](https://github.com/shivdhiksh/spidy-ai/tree/perf/reduce-ram-usage).
 
 You’ll need **Windows 10 or 11**, **Python 3.11+**, and Git. A microphone and speakers are needed for voice mode. Speech recognition supports CPU operation and can use compatible NVIDIA GPUs.
 
@@ -64,11 +89,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe scripts/setup_models.py --tts --voice en_US-lessac-high
 ```
 
-**3. Configure a model provider.** Copy the example environment file, then set `NVIDIA_API_KEY` and/or `OPENROUTER_API_KEY` for AI chat and coding tasks. Keep your keys in the ignored `.env` file.
-
-```powershell
-Copy-Item .env.example .env
-```
+**3. Configure a model provider.** Set `NVIDIA_API_KEY` and/or `OPENROUTER_API_KEY` for AI chat and coding tasks. Store the selected provider's key in a local `.env` file at the project root using `NAME=value` format.
 
 **4. Launch Spidy.**
 
@@ -76,24 +97,33 @@ Copy-Item .env.example .env
 .\.venv\Scripts\python.exe -m spidy.main
 ```
 
-Use `--background` to start hidden, `--text-mode` to start in text mode, or `--quit` to stop a running instance. Use `--install-autostart` to start Spidy at Windows sign-in, and `--status-autostart` or `--uninstall-autostart` to manage that setting.
+Use `--background` to start hidden, `--text-mode` for the terminal text interface, or `--quit` to stop a running instance. Use `--install-autostart` to start Spidy at Windows sign-in, and `--status-autostart` or `--uninstall-autostart` to manage that setting.
 
 ## Companion apps
 
 | Component | What it adds | Setup |
 | --- | --- | --- |
-| **Spidy Phone** | Android chat and two-way in-app voice calls. Pair with the Windows app for access to desktop tasks. | [Android guide](https://github.com/shivdhiksh/spidy-ai/blob/perf/reduce-ram-usage/android/README.md) |
-| **Spidy Cloud** | Optional Cloudflare deployment for phone chat and calls while the laptop is off, plus scheduled reminders and Google account integration. Windows actions require a running desktop instance. | [Cloud setup](https://github.com/shivdhiksh/spidy-ai/blob/perf/reduce-ram-usage/cloud/README.md) |
+| **Spidy Phone** | Android chat and two-way in-app voice calls. Pair with the Windows app for access to desktop tasks. | [Android source and setup guide](https://github.com/shivdhiksh/spidy-ai/tree/perf/reduce-ram-usage/android) |
+| **Spidy Cloud** | Optional Cloudflare deployment for phone chat and calls while the laptop is off, plus scheduled reminders and Google account integration. Windows actions require a running desktop instance. | [Cloud setup](https://github.com/shivdhiksh/spidy-ai/tree/perf/reduce-ram-usage/cloud) |
 | **Spidy for VS Code** | A coding chat sidebar with native edits, diffs, and terminal output. It uses the local Spidy installation and its configured AI provider. | Development preview |
 
 ## Spidy Phone
 
-Spidy Phone brings the companion to Android. Use **Home** for shortcuts, **Chat** for written requests, **Calls** for two-way voice conversations, and **Controls** for scheduled calls and email alerts. **Settings** groups connection details, voice preferences, notification permissions, and privacy controls.
+Open Spidy Phone to start a voice call, chat from your phone, or ask Spidy to call you later. The current Android build uses a midnight-blue interface with red accents, holographic eyes, and bottom navigation.
 
-| Phone conversation screen | Home and Settings design |
+| Home | Chat | Controls |
+| --- | --- | --- |
+| <img src="docs/media/phone-home.png" alt="Spidy Phone home screen with red holographic eyes and voice-call shortcut" width="260"> | <img src="docs/media/phone-chat.png" alt="Spidy Phone chat screen with messages and composer" width="260"> | <img src="docs/media/phone-controls.png" alt="Spidy Phone controls for calendar, scheduled calls and email alerts" width="260"> |
+
+*Home, Chat, and Controls captured from Spidy Phone 0.21 on an Android emulator. Chat shows a sample conversation.*
+
+| Screen | What you can do |
 | --- | --- |
-| <img src="docs/media/android-conversation.png" alt="Earlier Spidy Phone build showing the conversation screen, message box, and voice call button" width="250"> | <img src="docs/media/android-design.png" alt="Spidy Phone design preview showing the Home shortcuts and Settings categories" width="540"> |
-| Screenshot from an earlier Android build. | Design preview of the newer layout. |
+| **Home** | Start a voice call, open Chat, or schedule a call. With Cloud configured, see upcoming events and reminder calls. |
+| **Chat** | Message Spidy and open an in-app call directly from the conversation. |
+| **Calls** | Start or answer a voice call and choose an available audio output. |
+| **Controls** | Manage scheduled calls, view the calendar, and configure important-email alerts. |
+| **Settings** | Manage your connection, voice preferences, permissions, and privacy controls. |
 
 ### Choose a connection
 
@@ -136,6 +166,15 @@ Calls ring inside Spidy Phone over the internet. For cloud credentials, deployme
 - **Phone and Google data.** Cloud conversations and connected Gmail and Calendar lookups are processed by your configured deployment. See the [cloud guide](https://github.com/shivdhiksh/spidy-ai/blob/perf/reduce-ram-usage/cloud/README.md) for setup and access scopes.
 
 If “Hey Spidy” doesn’t respond, check Windows microphone permissions and look for `[WAKE VERIFY]` in `%APPDATA%\Spidy\logs`. You can also open the dashboard and use the mic button or text input.
+
+## Troubleshooting
+
+| If you run into this | Check |
+| --- | --- |
+| Voice does not wake Spidy | Confirm Windows microphone access and the selected input. Use dashboard text input to check whether the issue is specific to voice. |
+| Chat or coding requests fail | Confirm that a provider key is configured and valid, then inspect the desktop logs under `%APPDATA%\Spidy\logs`. |
+| The phone cannot reach the desktop | Check that Spidy is running, both devices are on the same Tailscale network, and the phone has the current desktop address and pairing key. |
+| Phone chat works while the PC is off, but Windows tasks fail | Start the Windows PC and Spidy before sending a desktop request. |
 
 ## Development
 
