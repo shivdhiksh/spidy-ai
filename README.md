@@ -4,13 +4,15 @@
 
 **A Windows AI companion you can talk to, a desktop pet you can play with, and an Android app you can call.**
 
-[Get started](#quick-start) · [Desktop pet](#desktop-pet) · [Spidy Phone](#spidy-phone) · [How it works](#how-spidy-works)
+[Windows dashboard](#windows-dashboard) · [Build a project](#build-a-project-with-spidy) · [Desktop pet](#desktop-pet) · [Spidy Phone](#spidy-phone) · [Get started](#quick-start)
 
 Windows 10/11 · Python 3.11+ · Android 8+ · MIT
 
 </div>
 
-![Spidy's Windows dashboard with holographic eyes, voice controls, and conversation history](docs/media/desktop.png)
+## Windows dashboard
+
+[![Spidy's current Windows dashboard with red holographic eyes, voice controls, and a conversation panel](./docs/media/windows-dashboard.png)](./docs/media/windows-dashboard.png)
 
 *Current development build of the Windows dashboard, shown with a sample conversation.*
 
@@ -28,13 +30,50 @@ Open an app, find a project folder, ask about a PDF, or start a voice conversati
 | Save a preference | “Remember that I prefer concise replies.” |
 | Set a timer | “Set a timer for five minutes.” |
 
+## Build a project with Spidy
+
+Open **Code** in the Windows dashboard, then choose **New Project** or **Open Folder**. Use **Spidy Conversation** to describe what you want to build, which stack to use, and what should pass when the work is done. The screenshots below and the workflow here show the current development build.
+
+[![Spidy Code Assistant showing a portfolio project in the file explorer, source editor, terminal, and conversation panel](./docs/media/code-assistant.png)](./docs/media/code-assistant.png)
+
+*Code Assistant with a sample portfolio project.*
+
+| Stage | What Spidy actually does |
+| --- | --- |
+| **Understand the project** | Sends the request, active file name, and workspace file list to the configured AI model. In an existing project, the model can read and search files before proposing edits. |
+| **Design and write** | The model decides which files to create or edit. Spidy’s workspace tools apply those changes to disk. For a small static site in an empty folder, a fast path can generate `index.html`, CSS, and JavaScript together in one model request. |
+| **Build and debug** | With **Allow commands and project installs** enabled, Spidy can run short commands in the project folder, stream their output and exit codes, and use errors to guide another edit. The agent runs one coding task at a time and limits each command to 120 seconds. |
+| **Review and preview** | Open **Changes** to review diffs and undo an edit when the file still matches what Spidy wrote. Open static HTML in the browser or use the terminal to start a development server yourself. The fast site preview does not automatically test browser behavior. |
+| **Prepare to deploy** | Ask for a build command, a deployment guide, or host configuration files. When the project has the required tools installed, Spidy can run a local production build. You handle publishing, hosting credentials, and the final push or deploy. |
+
+| Example request | Typical deliverables |
+| --- | --- |
+| “Build a responsive portfolio with no dependencies and preview it.” | HTML, CSS, optional JavaScript, and a local browser preview. |
+| “Write a Python CSV summarizer with sample input and tests.” | A script, sample CSV, tests, and terminal results if you allow execution. |
+| “Add a health endpoint to this app and run its tests.” | Focused edits to the existing app, a diff, and the checks that ran. |
+| “Prepare this frontend for deployment and explain the steps.” | A local build where supported, hosting instructions, and any configuration files you request. |
+
+### Coding architecture
+
+```mermaid
+flowchart LR
+    UI["Code Assistant or VS Code"] --> Agent["Python coding agent"]
+    Agent <-->|"Request and tool results"| Model["Configured AI model"]
+    Agent --> Tools["Workspace tools"]
+    Tools --> Files["Read, search, and edit project files"]
+    Tools --> Shell["Run build and test commands"]
+    Agent --> Review["Diffs, terminal output, and preview"]
+```
+
+The model proposes the next action. The Python agent runs it and returns real file or terminal results for the next step. The desktop workbench can write through the workspace tools, while the VS Code integration can apply changes through the editor. File tools keep paths inside the selected project. Terminal commands run with your local Windows permissions, so enable command execution only for projects you trust.
+
 ## Desktop pet
 
 Click the pet to open the dashboard with a particle animation. Drag and release to toss her, or right-click to access games and pet controls. She can swing on webs, nap in a web hammock, and react to your game results.
 
 | On the desktop | Mid-swing | Web hammock |
 | --- | --- | --- |
-| ![Spidy in her red-and-black suit with dark brown hair](docs/media/pet-idle.png) | ![Spidy swinging from a web](docs/media/pet-swing.png) | ![Spidy reclining in a woven web hammock](docs/media/pet-hammock.png) |
+| ![Current red-and-black Spidy pet standing with dark brown hair](./docs/media/desktop-pet-standing.png) | ![Current Spidy pet swinging from a web](./docs/media/desktop-pet-swing.png) | ![Current Spidy pet reclining in a woven web hammock](./docs/media/desktop-pet-hammock.png) |
 
 ### Snack break
 
@@ -48,7 +87,7 @@ Spidy lifts the lower edge of her mask for a bite. She takes occasional snack br
 
 | Spidy wins | Spidy loses | It’s a tie |
 | --- | --- | --- |
-| ![Pet celebrating with confetti](docs/media/pet-win.png) | ![Pet shedding cartoon tears](docs/media/pet-loss.png) | ![Pet surrounded by question marks](docs/media/pet-tie.png) |
+| ![Current Spidy pet celebrating with confetti](./docs/media/desktop-pet-win.png) | ![Current Spidy pet shedding cartoon tears](./docs/media/desktop-pet-loss.png) | ![Current Spidy pet surrounded by question marks](./docs/media/desktop-pet-tie.png) |
 
 <img src="docs/media/pet-game.png" alt="Rock Paper Scissors with Spidy, showing move buttons and a scoreboard" width="380">
 
@@ -111,6 +150,8 @@ Use `--background` to start hidden, `--text-mode` for the terminal text interfac
 
 Open Spidy Phone to start a voice call, chat from your phone, or ask Spidy to call you later. The current Android build uses a midnight-blue interface with red accents, holographic eyes, and bottom navigation.
 
+**[Download Spidy Phone 0.21 for Android](https://raw.githubusercontent.com/shivdhiksh/spidy-ai/main/downloads/spidy-phone-0.21.apk)** · Android 8.0+ · Debug-signed preview
+
 | Home | Chat | Controls |
 | --- | --- | --- |
 | <img src="docs/media/phone-home.png" alt="Spidy Phone home screen with red holographic eyes and voice-call shortcut" width="260"> | <img src="docs/media/phone-chat.png" alt="Spidy Phone chat screen with messages and composer" width="260"> | <img src="docs/media/phone-controls.png" alt="Spidy Phone controls for calendar, scheduled calls and email alerts" width="260"> |
@@ -136,11 +177,19 @@ Open Spidy Phone to start a voice call, chat from your phone, or ask Spidy to ca
 
 ### Pair your phone with your PC
 
-1. Build and install the Android app on Android 8.0 or later using the [Android setup guide](https://github.com/shivdhiksh/spidy-ai/blob/perf/reduce-ram-usage/android/README.md#first-connection).
+1. Download the APK on your Android phone and open it. If Android prompts you to allow installs from the app that opened the APK, grant that permission to continue. The APK is distributed directly through this repository.
 2. Sign in to Tailscale on both devices and connect them to the same network.
-3. In the desktop dashboard, select **Call my phone**. Enter the displayed connection address in Spidy Phone and tap **Connect**.
+3. In the desktop dashboard, select **Call my phone**. In Spidy Phone, open **Settings → Connection**, enter the address from the desktop, and tap **Connect**.
 4. Select **Call my phone** again on Windows and enter the pairing key shown by the phone. Keep that key private.
 5. Open the incoming call, tap **Answer**, and grant microphone access. You can also start a call from the phone’s **Calls** tab.
+
+If you already have Spidy Phone installed, Android only accepts an in-place update signed with the same certificate. Keep your existing installation if Android reports a signature conflict so you retain your local history and pairing.
+
+APK SHA-256
+
+```text
+ac4406553daa6783eb62eb13c692718b57307e4ab2b864a0ad605ea28a671565
+```
 
 ### Calls, reminders, and Google
 
