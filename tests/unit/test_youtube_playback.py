@@ -179,6 +179,12 @@ class TestPlaywrightBackendYouTubeLogic:
         backend._page = AsyncMock()
         backend._page.url = "https://www.youtube.com/results?search_query=python"
 
+        async def navigate(url, **_kwargs):
+            backend._page.url = url
+
+        backend._page.goto.side_effect = navigate
+        backend._get_or_heal_page = AsyncMock(return_value=backend._page)
+
         # Mock results list
         backend.get_youtube_video_results = AsyncMock(return_value=[
             {"index": 0, "title": "Test Video", "url": "https://www.youtube.com/watch?v=123", "video_id": "123"}
@@ -209,3 +215,4 @@ class TestPlaywrightBackendYouTubeLogic:
         assert result["status"] == "SUCCEEDED"
         assert result["playback_verified"] is True
         assert result["current_time"] >= 2.5
+        backend._page.goto.assert_awaited_once()
