@@ -62,7 +62,7 @@ Usage
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from spidy.agent.reflection_engine import ReflectionEngine
 from spidy.agent.types import (

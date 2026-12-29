@@ -36,6 +36,7 @@ from spidy.logging.logger import get_logger
 
 if TYPE_CHECKING:
     from spidy.agent.observer import Observation
+    from spidy.agent.types import GoalContext
     from spidy.llm.client import BaseLLMClient
 
 log = get_logger(__name__)

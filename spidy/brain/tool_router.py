@@ -41,7 +41,7 @@ unused in M3.
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from spidy.brain.proactive import ProactiveChecker
 from spidy.brain.types import Plan, PlanStep, ToolResult

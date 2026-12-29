@@ -89,6 +89,18 @@ class FakeBackend(BrowserBackend):
     async def read_page_text(self, max_chars: int = 5000) -> str:
         return "Fake page content from FakeBackend."
 
+    async def get_youtube_video_results(self) -> list[dict[str, str]]:
+        return []
+
+    async def play_youtube_video(
+        self,
+        query: str | None = None,
+        video_index: int | None = None,
+        select_mode: str = "random",
+        max_retries: int = 3,
+    ) -> dict:
+        raise AssertionError("This fake backend does not play videos.")
+
     async def download_file(self, url: str, dest_dir: str) -> DownloadResult:
         return DownloadResult(
             filename="fake_file.zip",

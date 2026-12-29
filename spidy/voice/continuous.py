@@ -49,6 +49,7 @@ It only calls brain.process(), brain.run_goal(), brain.cancel_goal().
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 import uuid
 from typing import TYPE_CHECKING, Any

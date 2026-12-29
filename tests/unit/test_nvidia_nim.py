@@ -544,7 +544,7 @@ class TestApiKeyNotInLogs:
 class TestNvidiaClientComplete:
     """Verify NvidiaClient.complete() uses the inherited OpenAI HTTP code."""
 
-    def _make_client(self) -> "NvidiaClient":
+    def _make_client(self) -> BaseLLMClient:
         from spidy.llm.backends.nvidia import NvidiaClient
         return NvidiaClient(api_key=_FAKE_KEY)
 

@@ -35,6 +35,7 @@ from spidy.logging.logger import get_logger
 
 if TYPE_CHECKING:
     from spidy.config.manager import WakeAckConfig
+    from spidy.perception.voice.tts.base import AudioBuffer, TTSEngine
     from spidy.voice.streaming_tts import StreamingTTSWrapper
 
 log = get_logger(__name__)

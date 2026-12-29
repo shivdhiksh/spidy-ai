@@ -14,8 +14,10 @@ Verifies:
 
 from __future__ import annotations
 
-import asyncio
+from datetime import datetime, timezone
 from pathlib import Path
+import sys
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -36,6 +38,29 @@ from spidy.memory.semantic import SemanticMemory
 from spidy.memory.types import MemoryEntry, MemoryType
 from spidy.perception.voice.stt.whisper import FasterWhisperRecognizer
 from spidy.voice.barge_in import BargeInDetector
+
+
+@pytest.fixture(autouse=True)
+def optional_model_backends(monkeypatch):
+    """Keep unit tests self-contained without loading models or optional packages."""
+    encoder = MagicMock()
+    encoder.encode.return_value.tolist.return_value = [0.1, 0.2]
+    collection = MagicMock()
+    collection.count.return_value = 0
+    client = MagicMock()
+    client.get_or_create_collection.return_value = collection
+    monkeypatch.setitem(sys.modules, "sentence_transformers", SimpleNamespace(
+        SentenceTransformer=MagicMock(return_value=encoder)
+    ))
+    monkeypatch.setitem(sys.modules, "chromadb", SimpleNamespace(
+        EphemeralClient=MagicMock(return_value=client),
+        PersistentClient=MagicMock(return_value=client),
+    ))
+    EmbeddingModelRegistry.clear_cache()
+    ChromaClientRegistry.clear_cache()
+    yield collection
+    EmbeddingModelRegistry.clear_cache()
+    ChromaClientRegistry.clear_cache()
 
 
 class TestCudaAndDeviceManager:
@@ -188,7 +213,7 @@ class TestConfigAndStartupDiagnostics:
 class TestMemoryAndKnowledgePreserved:
     """Verify memory storage and vector search functionality remain intact."""
 
-    async def test_semantic_memory_store_and_search(self) -> None:
+    async def test_semantic_memory_store_and_search(self, optional_model_backends) -> None:
         """SemanticMemory can store and search memory entries correctly."""
         sem = SemanticMemory(collection_name="test_mem", persist_dir=":memory:")
         entry = MemoryEntry(
@@ -200,9 +225,18 @@ class TestMemoryAndKnowledgePreserved:
         )
         saved_id = await sem.store(entry)
         assert saved_id == entry.id
+        collection = optional_model_backends
+        collection.upsert.assert_called_once()
+        collection.query.return_value = {
+            "ids": [[entry.id]],
+            "documents": [[entry.content]],
+            "metadatas": [[{"timestamp": datetime.now(timezone.utc).timestamp(),
+                            "memory_type": entry.memory_type.value, "tags": "preferences"}]],
+            "distances": [[0.0]],
+        }
 
         results = await sem.search("Python")
-        assert isinstance(results, list)
+        assert len(results) == 1 and results[0].entry.content == entry.content
 
     async def test_vector_store_initialize_and_count(self) -> None:
         """VectorStore initializes and returns count without errors."""

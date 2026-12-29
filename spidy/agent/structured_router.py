@@ -40,6 +40,7 @@ from spidy.logging.logger import get_logger
 if TYPE_CHECKING:
     from spidy.agent.types import TaskRecord
     from spidy.brain.brain import Brain
+    from spidy.skills.registry import SkillRegistry
 
 log = get_logger(__name__)
 

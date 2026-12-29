@@ -42,7 +42,7 @@ import asyncio
 import re
 import threading
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from spidy.logging.logger import get_logger
 from spidy.voice.echo_canceller import PlaybackReference

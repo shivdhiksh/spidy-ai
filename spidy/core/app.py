@@ -59,7 +59,7 @@ import asyncio
 import signal
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from spidy.config.manager import ConfigManager, SpidyConfig
 from spidy.core.device import DeviceManager
